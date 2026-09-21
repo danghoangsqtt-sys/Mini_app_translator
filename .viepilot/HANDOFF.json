@@ -6,10 +6,10 @@
   "planned_product_name": "Mini Conversation",
   "current_phase": 3,
   "current_phase_name": "Android Modernization",
-  "current_phase_status": "planned",
-  "current_task": null,
+  "current_phase_status": "in_progress",
+  "current_task": "3.1 compatibility/toolchain spike",
   "branch": {
-    "checked_out": "master",
+    "checked_out": "codex/phase3-android-modernization",
     "origin_tracking": "origin/master",
     "upstream_default": "upstream/v3.00",
     "mismatch_flagged": false,
@@ -29,5 +29,5 @@
     "external_stack_research": false,
     "reason": "Upstream open-source project identity files left untouched; stack guardrails already captured per-finding from audit instead of generic research."
   },
-  "resume_hint": "Phase 2 is complete/PASS: its final gate passed at d7c591f with 39/39 JVM tests, assembleDebug, 7/7 API 36 instrumentation tests, and the approved five-error lint baseline. origin/master equaled d7c591f at closure. Phase 3 is planned only; current_task remains null. Do not start Phase 3 without a new task authorization. Task 3.6 remains incomplete and owns final lint remediation after Task 3.3 dependency refresh."
+  "resume_hint": "Phase 2 is complete/PASS. Phase 3 is in progress only at the Task 3.1 compatibility spike: prove AGP 8.13.2, Gradle 8.13, JDK 17, compileSdk 36, and protobuf generation while retaining targetSdk 29. Do not start Bluetooth permissions, exported components, foreground-service types, dependency refresh, or behavior migration in this checkpoint. Tasks 3.2-3.6 remain not started; Task 3.1 remains in progress until the integrated target-SDK cluster is complete."
 }

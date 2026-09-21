@@ -1,13 +1,13 @@
 # Phase State — Phase 3: Android Modernization
 
-- **Status**: planned (not started)
+- **Status**: in progress (Task 3.1 compatibility spike only)
 - **Sequenced after**: Phase 2 — Correctness & Robustness
 - **Created**: 2026-09-19 via `/vp-evolve BUG-013 ENH-012` (user chose to bundle `ENH-011` in, since `BUG-013` is meaningless without it)
 - **Tasks**: 0/6 complete
 
 | Task | Request | Status |
 |---|---|---|
-| 3.1 — Toolchain / targetSdk upgrade | `ENH-011` | not started |
+| 3.1 — Toolchain / targetSdk upgrade | `ENH-011` | in progress: compatibility spike |
 | 3.2 — Bluetooth runtime permissions (must ship with 3.1) | `BUG-013` | not started |
 | 3.3 — Dependency refresh (Room, Nearby, gRPC, OAuth2, JWT) | `ENH-012` | not started |
 | 3.4 — Android 12+ exported component declarations | `BUG-014` | not started |
@@ -22,4 +22,4 @@
 - Run `/vp-audit --tier3` after these land to confirm the findings are resolved.
 - `testDebugUnitTest`, `lintDebug`, `assembleDebug`, and `assembleRelease` passed on the legacy toolchain on 2026-09-20, but lint had 5 errors/119 warnings with `abortOnError=false`; there was no connected device and the release APK was unsigned. These are not phase-exit evidence.
 - The PM-confirmed entry lint baseline is 5 errors/121 warnings. The 5 errors are three `ResourceType` findings in `GridLabelRenderer` and two `InvalidPackage` findings from `grpc-core:1.11.0`; Task 3.6 must compare lint by ID, source, and count rather than Gradle exit code. The 119-warning figure is historical 2026-09-20 provenance only. No lint error or warning may be mass-suppressed.
-- Phase 3 remains planned with no active task. The entry contract is documentation only; it authorizes neither source/build changes nor Task 3.1 implementation.
+- Task 3.1 is authorized only for a compatibility spike: AGP 8.13.2, Gradle 8.13, JDK 17, `compileSdk 36`, and protobuf generation while `targetSdk` remains 29 and `minSdk` remains 23. This checkpoint does not authorize target-SDK behavior migration, Bluetooth permissions, exported components, foreground-service types, dependency refresh, or Phase 5 work.

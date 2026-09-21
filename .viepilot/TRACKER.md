@@ -3,9 +3,9 @@
 ## Current state
 
 - **Mode**: Brownfield (ViePilot initialized 2026-09-19 on an existing project, no prior brainstorm)
-- **Current phase**: Phase 3 — Android Modernization (`planned`; not started)
-- **Current task**: none
-- **Branch**: `master` tracking this fork's `origin/master`; upstream RTranslator's default is `upstream/v3.00` (lineage review remains `ENH-015`)
+- **Current phase**: Phase 3 — Android Modernization (`in progress`; compatibility spike only)
+- **Current task**: 3.1 — compatibility/toolchain spike (AGP 8.13.2, Gradle 8.13, JDK 17, `compileSdk 36`, protobuf generation; `targetSdk` remains 29)
+- **Branch**: `codex/phase3-android-modernization` from this fork's `origin/master`; upstream RTranslator's default is `upstream/v3.00` (lineage review remains `ENH-015`)
 - **Target product name**: Mini Conversation (planned in Phase 5; runtime still reports RTranslator)
 - **Remediation plan**: `.viepilot/REMEDIATION-PLAN.md` (Phases 1–2 complete; Phase 3 is planned and has not started)
 
@@ -21,7 +21,7 @@
 |---|---|---|
 | 1 — Security & Stability Hardening | complete | 6/6 tasks |
 | 2 — Correctness & Robustness | complete / PASS | 6/6 tasks |
-| 3 — Android Modernization | planned | 0/6 tasks |
+| 3 — Android Modernization | in progress (Task 3.1 compatibility spike) | 0/6 tasks |
 | 4 — Remaining Hygiene Backlog | proposed | 0/5 tasks |
 | 5 — Mini Conversation Rebrand & UI | planned | 0/6 tasks |
 

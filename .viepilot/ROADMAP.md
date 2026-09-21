@@ -39,7 +39,7 @@
 
 **Final gate**: at `d7c591f`, 39/39 JVM tests, `assembleDebug`, and 7/7 API 36 instrumentation tests passed. The approved limited lint waiver covers only three `ResourceType` errors in `GridLabelRenderer` and two `InvalidPackage` errors from `grpc-core 1.11.0` (5 errors, 121 warnings); no new lint error was present. JDK 11 is required by Gradle 5.6.4; JBR 25 is incompatible. Task 3.6 remains incomplete and owns dependency-refresh-aware lint remediation and warning triage.
 
-## Phase 3 — Android Modernization (planned, not started)
+## Phase 3 — Android Modernization (in progress: Task 3.1 compatibility spike)
 
 **Evolved via `/vp-evolve BUG-013 ENH-012` (2026-09-19), expanded by `/vp-audit` + `/vp-evolve` (2026-09-20)** — see `.viepilot/phases/phase-3-android-modernization/SPEC.md` for full task breakdown. The platform upgrade is sequenced after Phases 1 and 2:
 
@@ -91,8 +91,8 @@ Backlog of `ENH-*` requests not yet evolved into a phase: `ENH-013` (test covera
 |---|---|---|---|
 | 1 — Security & Stability Hardening | complete | 6 | 6 |
 | 2 — Correctness & Robustness | complete / PASS | 6 | 6 |
-| 3 — Android Modernization | planned | 0 | 6 |
+| 3 — Android Modernization | in progress (Task 3.1 compatibility spike) | 0 | 6 |
 | 4 — Remaining Hygiene Backlog | proposed | 0 | 5 |
 | 5 — Mini Conversation Rebrand & UI | planned | 0 | 6 |
 
-Phase 2 is complete. Phase 3 remains planned and has not started. The audit-driven execution order and release gates are in `.viepilot/REMEDIATION-PLAN.md`; Phase 3 performs the integrated platform upgrade and retains Task 3.6 lint remediation. Phase 5 applies the rebrand/UI and records device/release evidence. Phase 4 remains an independently schedulable hygiene backlog.
+Phase 2 is complete. Phase 3 is in progress only for the Task 3.1 compatibility spike: it proves the API 36 build toolchain and protobuf generation while retaining `targetSdk 29`; no runtime behavior migration has started. The audit-driven execution order and release gates are in `.viepilot/REMEDIATION-PLAN.md`; the integrated target-SDK change remains tasks 3.1/3.2/3.4/3.5 and Task 3.6 retains lint remediation. Phase 5 applies the rebrand/UI and records device/release evidence. Phase 4 remains an independently schedulable hygiene backlog.
