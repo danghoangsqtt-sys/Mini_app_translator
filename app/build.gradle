@@ -25,14 +25,14 @@ ext {
 }
 
 android {
-    compileSdkVersion 29
-    buildToolsVersion '28.0.3'
+    namespace 'nie.translator.rtranslatordevedition'
+    compileSdk 36
     defaultConfig {
         applicationId "nie.translator.rtranslatordevedition"
-        targetSdkVersion 29
+        targetSdk 29
         versionCode 13
         versionName '1.1.2'
-        minSdkVersion 23
+        minSdk 23
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     buildTypes {
@@ -59,7 +59,11 @@ android {
                     'proguard-google-api-client.pro'
         }
     }
-    lintOptions {
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint {
         checkReleaseBuilds false
         // Or, if you prefer, you can continue to check for errors in release builds,
         // but continue the build even when errors are found:
