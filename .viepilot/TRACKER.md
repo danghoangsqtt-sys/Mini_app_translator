@@ -4,8 +4,8 @@
 
 - **Mode**: Brownfield (ViePilot initialized 2026-09-19 on an existing project, no prior brainstorm)
 - **Current phase**: Phase 9 — No-Key On-Device Translation (`in_progress`). Phase 8's unsigned `1.2.0` candidate is a release NO-GO; Tasks 8.1–8.2 remain valid repository history while its remaining gates are consolidated into Phase 9. Phase 3 and Phase 5 retain open human validation gates.
-- **Current task**: 9.14 — Promotion-first voice services and recreation-safe permissions (`in_progress`). Task 9.13 passed and is persisted; Task 9.7 remains blocked and no new physical APK installation should be requested until Task 9.17 passes.
-- **Branch**: sanitized `master` is canonical; the Task 9.7 recovery remains local and ahead of `origin/master`, with no push authorized. Pre-sanitization history is retained locally at `codex/backup-master-pre-sanitize-20260923`. Upstream RTranslator's default is `upstream/v3.00` (lineage review remains `ENH-015`).
+- **Current task**: 9.15 — Generation-safe voice UI snapshot/callbacks (`planned`; next). Task 9.14 passed locally; Task 9.7 remains blocked and no new physical APK installation should be requested until Task 9.17 passes.
+- **Branch**: sanitized `master` is canonical; Task 9.14 planning/implementation is local above `origin/master` and no push is authorized by the task contract. Pre-sanitization history is retained locally at `codex/backup-master-pre-sanitize-20260923`. Upstream RTranslator's default is `upstream/v3.00` (lineage review remains `ENH-015`).
 - **Target product name**: Mini Conversation — shipped in code (Phase 5, `app_name` and all first-party docs); `applicationId`/package remain `nie.translator.rtranslatordevedition` intentionally
 - **Remediation plan**: `.viepilot/REMEDIATION-PLAN.md` (Phases 1–2 complete; Phase 3 is `in_progress` with Cluster A static PASS and device QA blocked; Phase 6 complete)
 
@@ -27,7 +27,7 @@
 | 6 — Bug Fix Sprint | complete | 10/10 tasks |
 | 7 — Operational State & Build Portability | complete | 4/4 tasks |
 | 8 — Release Readiness & Project Closure | blocked / `1.2.0` NO-GO | 2/7 historical tasks; remainder superseded |
-| 9 — No-Key On-Device Translation | in_progress | 12/17 tasks; 9.14–9.17 planned, 9.7 blocked/NO-GO |
+| 9 — No-Key On-Device Translation | in_progress | 13/17 tasks; 9.15–9.17 planned, 9.7 blocked/NO-GO |
 | 10 — Wi-Fi Hotspot Connection | proposed | 0/6 tasks |
 
 **Phase 2 final gate**: PM accepted the limited waiver at `d7c591f`: 39/39 JVM tests,
@@ -57,7 +57,7 @@ Sourced from `/vp-audit` passes on 2026-09-19 and 2026-09-20. Planning status do
 | BUG-012 | 🐛 | GraphView vendored lib unimplemented branch throws | Low | closed/reclassified future capability; no production fix (Phase 2, task 2.6) |
 | BUG-013 | 🐛 | Android 12+ Bluetooth permission matrix over-requests location/Wi-Fi permissions | High | resolved in code/API 36 (`cc08c4f`); physical matrix remains 9.7 |
 | BUG-014 | 🐛 | Launcher activity missing explicit `android:exported` | High | in_progress (Phase 3, task 3.4 — code committed, device QA pending) |
-| BUG-015 | 🐛 | Foreground voice-service launch/promotion order is not modern-Android compliant | High | in_progress (Phase 9, task 9.14) |
+| BUG-015 | 🐛 | Foreground voice-service launch/promotion order is not modern-Android compliant | High | resolved in code/API 36 (`a961e31`); physical qualification remains 9.17/9.7 |
 | BUG-016 | 🐛 | README references two deleted screenshots | Low | resolved (Phase 5, task 5.1) |
 | BUG-017 | 🐛 | HANDOFF state/version drift after Phase 5 | Medium | resolved (Phase 7, task 7.1; canonical `688f395`) |
 | BUG-018 | 🐛 | Missing Phase 6 completion tag and closeout trace | Medium | resolved (Phase 7, task 7.2; local tag `mini-app-translator-vp-p6-complete`) |
@@ -91,7 +91,7 @@ Sourced from `/vp-audit` passes on 2026-09-19 and 2026-09-20. Planning status do
 | BUG-029 | 🐛 | Service binding ownership and pre-connect Fragment stop race | High | resolved (`066002c`; automated/API 36 PASS) |
 | BUG-030 | 🐛 | Recent-peer persistence ordering and unbounded work queue | High | resolved (`484e67f`; bounded/coalescing queue and observable failures) |
 | BUG-031 | 🐛 | Unbounded inbound Bluetooth payload reassembly/image decode | High | code/emulator resolved (Phase 9, task 9.9; `6ff92b8`); physical interop due 9.7 |
-| BUG-032 | 🐛 | Missing microphone permission causes a foreground-service crash/relaunch loop | Critical | in_progress residual (Phase 9, task 9.14); base fix `a9d04d7` retained |
+| BUG-032 | 🐛 | Missing microphone permission causes a foreground-service crash/relaunch loop | Critical | resolved in code/API 36 (`a961e31`); physical qualification remains 9.17/9.7 |
 | BUG-033 | 🐛 | WalkieTalkie action uses a blank opaque icon | Medium | resolved (`a9d04d7`) |
 | BUG-034 | 🐛 | Voice UI callback ordering can hit an uninitialized adapter or destroyed view | High | planned (Phase 9, task 9.15) |
 | BUG-035 | 🐛 | Unbounded voice/Bluetooth queues and Binder history can exhaust memory | High | planned (Phase 9, task 9.16) |
@@ -145,6 +145,7 @@ Sourced from `/vp-audit` passes on 2026-09-19 and 2026-09-20. Planning status do
 - **2026-09-29**: Physical Task 9.7 retest exposed `BUG-032` and `BUG-033`. `/vp-auto` reproduced the fatal `ForegroundServiceDidNotStartInTimeException` on API 36, then implemented `a9d04d7`: foreground-service callers now preflight microphone/type permissions, mode fragments own grant/denial recovery without null-communicator teardown, and the supplied transparent Walkie icon replaces the blank placeholder. Denied/granted/relaunch smokes pass; clean gate: 189 JVM, 24 API 36 instrumentation, lint 0 errors/122 warnings, debug/unsigned release and R8 privacy PASS. APK SHA-256 `2DF29D15487D3EEE730B5EA0678AB0D9131436265913DFD4F0FD331F6C35E619`; same-two-phone confirmation remains release-blocking.
 - **2026-09-29**: `/vp-audit` deep crash-prevention pass re-opened `BUG-015` (heavy `onCreate()` work still precedes foreground promotion), `BUG-032` (permission-result ownership is not recreation-safe), and `BUG-027` (narrow state drift); it expanded `ENH-006` with privacy-safe post-crash diagnostics and refocused `ENH-013` on executable APK qualification. New `BUG-034` covers message/attribute callback ordering against uninitialized or destroyed UI, and `BUG-035` covers unbounded translation/outbound/history queues plus one-shot Binder restore. Fresh host gate remains green at 189 JVM tests and lint 0 errors/122 warnings, but current tests do not execute the real denied/granted/recreated FGS paths. No shipping code, version, tag, push, or release state changed; Task 9.7 remains NO-GO and `/vp-evolve BUG-015 BUG-032 BUG-034 BUG-035 ENH-006 ENH-013` is the recommended next control point before another physical APK installation.
 - **2026-09-29**: `/vp-evolve BUG-015 BUG-032 BUG-034 BUG-035 ENH-006 ENH-013` extended Phase 9 with Tasks 9.13–9.17 rather than creating a competing milestone: privacy-safe diagnostics → promotion-first/recreation-safe service launch → generation-safe UI callbacks → bounded queue/Binder state → executable fresh/upgrade APK qualification. Task 9.7 is blocked until all five pass, and the API 36 qualification must pass before another physical APK is handed to the user. This planning pass also reconciled the stale BUG-029 row and Phase 9 progress summary. Version remains `1.2.0`/15 with target `1.3.0`; no shipping code, tag, push, signing, or release action occurred.
+- **2026-09-29**: `/vp-auto` completed Task 9.14 locally at `a961e31`: both voice services now promote before mode resources, use an explicit reversible bootstrap state, bound early Messenger traffic, and suppress late wake-lock/SCO callbacks; Activity Result owns a recreation-safe permission token. Evidence: 213 JVM tests, 30 API 36 instrumentation tests including six-second Walkie/Conversation initialization and real Activity recreation, lint 0 errors/122 warnings, debug/unsigned release/R8 privacy PASS, and no fatal/ANR/foreground-deadline logcat match. Task 9.15 is next; no physical APK handoff before 9.17.
 
 ## Version info
 

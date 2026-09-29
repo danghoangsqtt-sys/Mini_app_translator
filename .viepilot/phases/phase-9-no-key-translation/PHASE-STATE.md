@@ -1,8 +1,8 @@
 # Phase State — Phase 9: No-Key On-Device Translation
 
 - **Status**: in_progress
-- **Tasks**: 12/17 complete
-- **Current task**: 9.14 — Promotion-first services and recreation-safe permissions (`in_progress`)
+- **Tasks**: 13/17 complete
+- **Current task**: 9.15 — Generation-safe voice UI snapshot/callbacks (`planned`; next)
 - **Created**: 2026-09-23 via `/vp-brainstorm` → `/vp-crystallize` → `/vp-evolve`
 - **Target**: `1.3.0`; no versionCode change until a release candidate is approved
 - **PM**: current task owner
@@ -23,7 +23,7 @@
 | 9.11 — Cancellable asynchronous service binding | done — automated/API 36 PASS | `066002c`; 174 JVM, 24 instrumentation, lint 0/122; exact pending/active ownership |
 | 9.12 — Bounded recent-peer persistence | done — automated/API 36/release PASS | `484e67f`; 184 JVM, 24 instrumentation, lint 0/122, R8 privacy PASS |
 | 9.13 — Privacy-safe crash diagnostics and error visibility | done — automated/API 36/release PASS | `489e569`; 201 JVM, 26 API 36 instrumentation, lint 0/122, debug/release/R8 privacy PASS; persisted through `7b876e2` |
-| 9.14 — Promotion-first services and recreation-safe permissions | in_progress | `BUG-015`, `BUG-032`; doc-first checkpoint at `b44c8f6` |
+| 9.14 — Promotion-first services and recreation-safe permissions | done — automated/API 36/release PASS | `a961e31`; 213 JVM, 30 instrumentation, lint 0/122; six-second production service/recreation gates |
 | 9.15 — Generation-safe voice UI snapshot/callbacks | planned | `BUG-034`; depends on 9.14 |
 | 9.16 — Bounded session queues and Binder-safe history | planned | `BUG-035`; depends on 9.15 |
 | 9.17 — Executable APK crash-regression qualification | planned — blocks physical APK handoff | `ENH-013`; depends on 9.13–9.16 |
@@ -141,3 +141,12 @@
 - **Final automated gate**: 201 JVM tests, 26 Pixel 7a API 36 instrumentation tests, lint 0 errors/122 warnings, debug and unsigned release assembly, R8 DEX privacy verification, and clean `git diff --check`.
 - **Artifacts**: debug APK 79,370,448 bytes, SHA-256 `497EF8EF079F7044FBA9B50087855BCE9F58CBC136E5C497A46386E3F50F271C`; unsigned release APK 71,006,077 bytes, SHA-256 `A47DC92E8D7A9781224F6D8723ACBFB79754649E5D5874281A40ADB4A31DCE5C`.
 - **Persistence**: PM authorized a fast-forward of the accumulated local chain; `HEAD == origin/master == 7b876e2`, ahead/behind `0/0`, before this closeout state. The pre-existing `.viepilot/debug/` remains untracked and untouched.
+
+## Task 9.14 local implementation evidence
+
+- **Planning / implementation**: `bbcdce7` / `a961e31`; local only. No push, tag, version, dependency, manifest, signing, or physical-device claim.
+- **Promotion/bootstrap**: both services promote with exact microphone / connected-device types before TTS, engines, controller, wake lock, SCO helper, or mode listeners. The explicit bootstrap state machine and bounded early-bind transport make partial init and cancellation reversible.
+- **Permissions**: Activity Result owns a saved request mode/token; API 36 `Activity.recreate()` proved that the new instance consumes one grant exactly once. Denial and failed bootstrap clear the persisted route to Pairing.
+- **Verification**: 213 JVM tests, 30 Pixel 7a API 36 instrumentation tests, lint 0 errors/122 warnings, debug/unsigned release/R8 privacy PASS, clean diff, and no fatal/ANR/foreground-deadline logcat match.
+- **Artifacts**: debug APK 79,298,281 bytes, SHA-256 `0AE132A36023EB5D0A0471C57E528944F936C88AECE231C8C46D5D3796E09B3F`; unsigned release APK 71,006,077 bytes, SHA-256 `B9A9C698BA118142E9C2981C33792F6B09F6C83E799E23EA31EF838D11BCD364`.
+- **Boundary**: Task 9.15 still owns generation-safe view/snapshot callback delivery; Task 9.17 still blocks physical APK handoff.

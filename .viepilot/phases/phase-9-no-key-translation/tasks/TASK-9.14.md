@@ -1,6 +1,6 @@
 # Task 9.14 — Promotion-first voice services and recreation-safe permissions
 
-**Status**: in_progress
+**Status**: done — automated/API 36/release PASS
 **Requests**: `BUG-015`, `BUG-032`
 **Depends on**: Task 9.13
 
@@ -46,12 +46,12 @@ Make both voice-service boot paths promotion-first and deterministic, move permi
 
 ## Acceptance criteria
 
-- [ ] Both services promote before any TTS/engine/wake-lock/Bluetooth/controller initialization.
-- [ ] Grant resumes one intended mode exactly once after Activity/Fragment recreation; denial/permanent denial returns to Pairing and clears the persisted voice mode exactly once.
-- [ ] No UI action can call a null/stale communicator while permission or service connection is pending.
-- [ ] Slow/failing initialization cannot trigger `ForegroundServiceDidNotStartInTimeException`, ANR, orphan notification/service, or crash-loop persistence.
-- [ ] Start, promotion, partial initialization, cancellation, and teardown are idempotent; late wake-lock/helper callbacks are suppressed.
-- [ ] API 36 runtime tests wait beyond the foreground deadline and assert process survival, correct service type, and no fatal/ANR.
+- [x] Both services promote before any TTS/engine/wake-lock/Bluetooth/controller initialization.
+- [x] Grant resumes one intended mode exactly once after Activity/Fragment recreation; denial/permanent denial returns to Pairing and clears the persisted voice mode exactly once.
+- [x] No UI action can call a null/stale communicator while permission or service connection is pending.
+- [x] Slow/failing initialization cannot trigger `ForegroundServiceDidNotStartInTimeException`, ANR, orphan notification/service, or crash-loop persistence.
+- [x] Start, promotion, partial initialization, cancellation, and teardown are idempotent; late wake-lock/helper callbacks are suppressed.
+- [x] API 36 runtime tests wait beyond the foreground deadline and assert process survival, correct service type, and no fatal/ANR.
 
 ## Verification
 
@@ -67,3 +67,15 @@ git diff --check
 - No weaker/false foreground-service type, background-start exemption claim, automatic permission grant, hidden Cloud fallback, dependency upgrade, version bump, tag, push, or physical-device PASS.
 - Do not treat `stopSelf()` after failed promotion as sufficient without a runtime test proving the process stays alive beyond the platform deadline.
 - Do not touch `.viepilot/debug/`.
+
+## Evidence
+
+- Planning / implementation: `bbcdce7` / `a961e31`; no push, tag, version, signing, dependency, manifest, or physical-device claim.
+- Bootstrap: both services synchronously promote with their exact typed platform overload, then initialize behind `NEW -> PROMOTED -> INITIALIZING -> READY`. A bounded 32-message transport bridges early bind traffic; debug-only delay/failure seams prove six-second initialization, rollback, stop/start, and cancellation paths.
+- Compatibility decision: the resolved `androidx.core:core:1.9.0` exposes only `ServiceCompat.stopForeground`, not `ServiceCompat.startForeground`; the existing typed platform `startForeground` overload is therefore retained instead of violating the no-dependency-upgrade rule.
+- Permission ownership: Activity Result plus a saved mode/token survives real `Activity.recreate()` on API 36; the new Activity consumes one grant exactly once. Denial/failure clears the persisted route to Pairing; Fragments contain no request-code boolean.
+- Lifecycle: mode resources are created only after promotion; teardown closes generation state before controllers, SCO helper, timers, and wake locks. Cancellation before the first READY snapshot stops an otherwise orphan service.
+- Verification: 213 JVM tests and 30 Pixel 7a API 36 instrumentation tests passed with zero failures/errors/skips; the production tests hold both Walkie and Conversation initialization for six seconds, verify exact foreground types, force initialization failure, restart Walkie, and recreate the Activity during a pending permission continuation.
+- Clean/release gates: lint `0 errors / 122 warnings`; debug and unsigned R8 release assembly PASS; release DEX privacy gate PASS; `git diff --check` clean; API 36 logcat contained no FATAL, ANR, `ForegroundServiceDidNotStartInTimeException`, or `RemoteServiceException` match.
+- Debug APK: 79,298,281 bytes; SHA-256 `0AE132A36023EB5D0A0471C57E528944F936C88AECE231C8C46D5D3796E09B3F`.
+- Unsigned release APK: 71,006,077 bytes; SHA-256 `B9A9C698BA118142E9C2981C33792F6B09F6C83E799E23EA31EF838D11BCD364`.

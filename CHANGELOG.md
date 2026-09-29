@@ -34,6 +34,7 @@ All notable changes to this fork will be documented in this file.
 
 ### Fixed
 
+- Promote Conversation and WalkieTalkie before creating TTS/engine/Bluetooth/wake-lock resources, make partial initialization and late callbacks reversible, and preserve one microphone-permission continuation across Activity recreation (`BUG-015`, `BUG-032`).
 - Prevent Conversation and WalkieTalkie from starting a microphone foreground service before runtime permission is granted; denial now returns safely to Pairing instead of entering a process-crash/relaunch loop (`BUG-032`).
 - Replace the blank opaque WalkieTalkie action placeholder with the supplied transparent call icon and an accurate localized accessibility label (`BUG-033`).
 - Corrected the Android Bluetooth permission matrix and foreground voice-service launch/promotion lifecycle (`BUG-013`, `BUG-015`).
