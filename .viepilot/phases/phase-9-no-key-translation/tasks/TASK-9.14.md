@@ -1,6 +1,6 @@
 # Task 9.14 — Promotion-first voice services and recreation-safe permissions
 
-**Status**: planned
+**Status**: in_progress
 **Requests**: `BUG-015`, `BUG-032`
 **Depends on**: Task 9.13
 
@@ -29,6 +29,19 @@ Make both voice-service boot paths promotion-first and deterministic, move permi
 4. Re-check prerequisites at caller and service boundaries, normalize launch/promotion exceptions to sanitized diagnostic categories, clear the persisted mode on terminal failure, and show one actionable recovery result even before service binding completes.
 5. Make wake-lock/timer ownership generation-guarded. `onDestroy()` closes the generation before cancelling callbacks, and no late timer/helper callback may reacquire resources.
 6. Add deterministic delay/failure seams and runtime tests for denied, granted, permanently denied, Activity recreation during the prompt, launch cancellation, slow initialization beyond five seconds, promotion failure, null restart, and repeated start/stop.
+
+## Implementation notes
+
+- `VoiceTranslationService.java`: keep `onCreate()` allocation-free apart from framework/base state; validate the start intent and required permissions, promote to foreground, then initialize TTS/output and invoke the mode hook. Centralize exact-once rollback/teardown and reject binding/commands until `READY`.
+- `VoiceServiceBootstrapState.java`: add a synchronized, runtime-neutral state machine for `NEW -> PROMOTED -> INITIALIZING -> READY -> STOPPING -> CLOSED`; illegal and duplicate transitions must be harmless and testable without Android.
+- `ConversationService.java`: move controller, handlers, SCO helper/callback, communicator callback, and wake-lock setup behind the post-promotion hook. Close the lifecycle generation before teardown and guard every posted/timer callback so it cannot restart SCO or reacquire a wake lock after closure.
+- `WalkieTalkieService.java`: move language restore, controller, and Messenger handler behind the post-promotion hook; apply start-intent languages only after promotion and make partial-init cleanup null-safe.
+- `VoiceServicePermissionState.java`: add a runtime-neutral request/token state machine that survives Activity recreation, permits only one pending launch/result, and consumes a granted continuation exactly once.
+- `VoiceTranslationActivity.java`: own the microphone Activity Result launcher, save/restore permission state, deliver a grant only to the active matching mode, and return denial/cancellation to Pairing while clearing the persisted crash route and stopping both voice services.
+- `VoiceTranslationFragment.java`: remove Fragment request-code/boolean ownership, delegate permission preparation to the Activity, and make all input actions no-op/deactivate safely while no live communicator exists.
+- `ConversationMainFragment.java` and `WalkieTalkieFragment.java`: declare their permission mode and keep delayed connection attempts cancellable across stop/recreation; guard mode-specific communicator actions.
+- JVM tests: cover every bootstrap transition, permission grant/deny/recreation/cancel path, promotion-before-heavy-init source ordering, and late wake-lock callback suppression.
+- API 36 instrumentation: execute the production services through granted start/bind/stop/repeat/null-restart paths, keep them alive beyond the foreground deadline, and exercise Activity recreation around the permission flow without claiming physical-device PASS.
 
 ## Acceptance criteria
 

@@ -2,7 +2,7 @@
 
 - **Status**: in_progress
 - **Tasks**: 12/17 complete
-- **Current task**: 9.14 — Promotion-first services and recreation-safe permissions (`planned`; next)
+- **Current task**: 9.14 — Promotion-first services and recreation-safe permissions (`in_progress`)
 - **Created**: 2026-09-23 via `/vp-brainstorm` → `/vp-crystallize` → `/vp-evolve`
 - **Target**: `1.3.0`; no versionCode change until a release candidate is approved
 - **PM**: current task owner
@@ -23,7 +23,7 @@
 | 9.11 — Cancellable asynchronous service binding | done — automated/API 36 PASS | `066002c`; 174 JVM, 24 instrumentation, lint 0/122; exact pending/active ownership |
 | 9.12 — Bounded recent-peer persistence | done — automated/API 36/release PASS | `484e67f`; 184 JVM, 24 instrumentation, lint 0/122, R8 privacy PASS |
 | 9.13 — Privacy-safe crash diagnostics and error visibility | done — automated/API 36/release PASS | `489e569`; 201 JVM, 26 API 36 instrumentation, lint 0/122, debug/release/R8 privacy PASS; persisted through `7b876e2` |
-| 9.14 — Promotion-first services and recreation-safe permissions | planned | `BUG-015`, `BUG-032`; depends on 9.13 |
+| 9.14 — Promotion-first services and recreation-safe permissions | in_progress | `BUG-015`, `BUG-032`; doc-first checkpoint at `b44c8f6` |
 | 9.15 — Generation-safe voice UI snapshot/callbacks | planned | `BUG-034`; depends on 9.14 |
 | 9.16 — Bounded session queues and Binder-safe history | planned | `BUG-035`; depends on 9.15 |
 | 9.17 — Executable APK crash-regression qualification | planned — blocks physical APK handoff | `ENH-013`; depends on 9.13–9.16 |

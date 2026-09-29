@@ -24,13 +24,13 @@
       "note": "Tasks 8.1-8.2 remain valid. The unsigned 1.2.0/versionCode 15 candidate must not be published after physical-device usability findings; remaining release gates are consolidated into Phase 9.7."
     }
   },
-  "current_task": "9.14 — Promotion-first voice services and recreation-safe permissions (planned; next)",
+  "current_task": "9.14 — Promotion-first voice services and recreation-safe permissions (in_progress)",
   "app_version": {
     "versionName": "1.2.0",
     "versionCode": 15
   },
   "branch": {
-    "checked_out": "master (Task 9.13 implementation/evidence persisted to origin/master through 7b876e2; closeout state pending push)",
+    "checked_out": "master (Task 9.13 closeout persisted at b44c8f6; Task 9.14 doc-first work in progress)",
     "origin_tracking": "origin/master",
     "upstream_default": "upstream/v3.00",
     "mismatch_flagged": false,

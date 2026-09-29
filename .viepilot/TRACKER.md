@@ -4,7 +4,7 @@
 
 - **Mode**: Brownfield (ViePilot initialized 2026-09-19 on an existing project, no prior brainstorm)
 - **Current phase**: Phase 9 — No-Key On-Device Translation (`in_progress`). Phase 8's unsigned `1.2.0` candidate is a release NO-GO; Tasks 8.1–8.2 remain valid repository history while its remaining gates are consolidated into Phase 9. Phase 3 and Phase 5 retain open human validation gates.
-- **Current task**: 9.14 — Promotion-first voice services and recreation-safe permissions (`planned`; next). Task 9.13 passed and is persisted; Task 9.7 remains blocked and no new physical APK installation should be requested until Task 9.17 passes.
+- **Current task**: 9.14 — Promotion-first voice services and recreation-safe permissions (`in_progress`). Task 9.13 passed and is persisted; Task 9.7 remains blocked and no new physical APK installation should be requested until Task 9.17 passes.
 - **Branch**: sanitized `master` is canonical; the Task 9.7 recovery remains local and ahead of `origin/master`, with no push authorized. Pre-sanitization history is retained locally at `codex/backup-master-pre-sanitize-20260923`. Upstream RTranslator's default is `upstream/v3.00` (lineage review remains `ENH-015`).
 - **Target product name**: Mini Conversation — shipped in code (Phase 5, `app_name` and all first-party docs); `applicationId`/package remain `nie.translator.rtranslatordevedition` intentionally
 - **Remediation plan**: `.viepilot/REMEDIATION-PLAN.md` (Phases 1–2 complete; Phase 3 is `in_progress` with Cluster A static PASS and device QA blocked; Phase 6 complete)
@@ -57,7 +57,7 @@ Sourced from `/vp-audit` passes on 2026-09-19 and 2026-09-20. Planning status do
 | BUG-012 | 🐛 | GraphView vendored lib unimplemented branch throws | Low | closed/reclassified future capability; no production fix (Phase 2, task 2.6) |
 | BUG-013 | 🐛 | Android 12+ Bluetooth permission matrix over-requests location/Wi-Fi permissions | High | resolved in code/API 36 (`cc08c4f`); physical matrix remains 9.7 |
 | BUG-014 | 🐛 | Launcher activity missing explicit `android:exported` | High | in_progress (Phase 3, task 3.4 — code committed, device QA pending) |
-| BUG-015 | 🐛 | Foreground voice-service launch/promotion order is not modern-Android compliant | High | planned (Phase 9, task 9.14) |
+| BUG-015 | 🐛 | Foreground voice-service launch/promotion order is not modern-Android compliant | High | in_progress (Phase 9, task 9.14) |
 | BUG-016 | 🐛 | README references two deleted screenshots | Low | resolved (Phase 5, task 5.1) |
 | BUG-017 | 🐛 | HANDOFF state/version drift after Phase 5 | Medium | resolved (Phase 7, task 7.1; canonical `688f395`) |
 | BUG-018 | 🐛 | Missing Phase 6 completion tag and closeout trace | Medium | resolved (Phase 7, task 7.2; local tag `mini-app-translator-vp-p6-complete`) |
@@ -91,7 +91,7 @@ Sourced from `/vp-audit` passes on 2026-09-19 and 2026-09-20. Planning status do
 | BUG-029 | 🐛 | Service binding ownership and pre-connect Fragment stop race | High | resolved (`066002c`; automated/API 36 PASS) |
 | BUG-030 | 🐛 | Recent-peer persistence ordering and unbounded work queue | High | resolved (`484e67f`; bounded/coalescing queue and observable failures) |
 | BUG-031 | 🐛 | Unbounded inbound Bluetooth payload reassembly/image decode | High | code/emulator resolved (Phase 9, task 9.9; `6ff92b8`); physical interop due 9.7 |
-| BUG-032 | 🐛 | Missing microphone permission causes a foreground-service crash/relaunch loop | Critical | planned residual (Phase 9, task 9.14); base fix `a9d04d7` retained |
+| BUG-032 | 🐛 | Missing microphone permission causes a foreground-service crash/relaunch loop | Critical | in_progress residual (Phase 9, task 9.14); base fix `a9d04d7` retained |
 | BUG-033 | 🐛 | WalkieTalkie action uses a blank opaque icon | Medium | resolved (`a9d04d7`) |
 | BUG-034 | 🐛 | Voice UI callback ordering can hit an uninitialized adapter or destroyed view | High | planned (Phase 9, task 9.15) |
 | BUG-035 | 🐛 | Unbounded voice/Bluetooth queues and Binder history can exhaust memory | High | planned (Phase 9, task 9.16) |
