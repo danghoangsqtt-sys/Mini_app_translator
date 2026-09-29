@@ -20,17 +20,20 @@ import android.Manifest;
 import android.app.Notification;
 import android.app.Service;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.ServiceInfo;
-import android.os.AsyncTask;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.os.Message;
 import android.os.Messenger;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import androidx.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import nie.translator.rtranslatordevedition.GeneralService;
 import nie.translator.rtranslatordevedition.Global;
 import nie.translator.rtranslatordevedition.diagnostics.AppDiagnostics;
@@ -48,6 +51,13 @@ import nie.translator.rtranslatordevedition.voice_translation.cloud_apis.voice.R
 
 
 public abstract class VoiceTranslationService extends GeneralService {
+    static final String EXTRA_TEST_INITIALIZATION_DELAY_MILLIS =
+            "vp.test.voiceInitializationDelayMillis";
+    static final String EXTRA_TEST_FAIL_INITIALIZATION =
+            "vp.test.voiceInitializationFailure";
+    private static final int MAX_PENDING_CLIENT_MESSAGES = 32;
+    private static volatile int lastObservedForegroundServiceTypes;
+    private static volatile boolean lastObservedServiceReady;
     // commands
     public static final int GET_ATTRIBUTES = 6;
     public static final int START_MIC = 0;
@@ -78,6 +88,8 @@ public abstract class VoiceTranslationService extends GeneralService {
     // objects
     Notification notification;
     protected Handler clientHandler;
+    private Handler transportHandler;
+    private Handler bootstrapHandler;
     private UtteranceProgressListener ttsListener;
     protected TTS tts;
     private SpeechOutputEngine speechOutput;
@@ -91,13 +103,29 @@ public abstract class VoiceTranslationService extends GeneralService {
     private boolean isEditTextOpen = false;
     private int utterancesCurrentlySpeaking = 0;
     private final Object mLock = new Object();
+    private final VoiceServiceBootstrapState bootstrapState = new VoiceServiceBootstrapState();
     private boolean foregroundStarted;
+    private boolean resourcesCleaned;
+    private Thread bootstrapWorker;
+    private final ArrayDeque<Message> pendingClientMessages = new ArrayDeque<>();
 
 
     @Override
     public void onCreate() {
         super.onCreate();
-        // tts initialization
+    }
+
+    /** Runs only after the foreground contract is active. */
+    protected abstract void initializeAfterPromotion(Intent intent);
+
+    /** Handles a later start intent without repeating expensive initialization. */
+    protected void onReadyStartCommand(Intent intent) {
+    }
+
+    /** Reverse-order, null-safe cleanup for resources owned by a concrete mode. */
+    protected abstract void cleanupAfterPromotion();
+
+    private void initializeBaseResources() {
         ttsListener = new UtteranceProgressListener() {
             @Override
             public void onStart(String s) {
@@ -125,11 +153,17 @@ public abstract class VoiceTranslationService extends GeneralService {
         tts = new TTS(this, new TTS.InitListener() {  // tts initialization (to be improved, automatic package installation)
             @Override
             public void onInit() {
-                tts.setOnUtteranceProgressListener(ttsListener);
+                TTS current = tts;
+                if (current != null && !bootstrapState.isStoppingOrClosed()) {
+                    current.setOnUtteranceProgressListener(ttsListener);
+                }
             }
 
             @Override
             public void onError(int reason) {
+                if (bootstrapState.isStoppingOrClosed()) {
+                    return;
+                }
                 notifyError(new int[]{reason}, -1);
                 isAudioMute = true;
             }
@@ -146,13 +180,143 @@ public abstract class VoiceTranslationService extends GeneralService {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
+        if (bootstrapState.isStoppingOrClosed()) {
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         if (notification == null) {
             notification = intent.getParcelableExtra("notification");
         }
-        if (!promoteToForeground()) {
-            stopSelf(startId);
+        if (!foregroundStarted) {
+            if (!promoteToForeground() || !bootstrapState.markPromoted()) {
+                failBootstrap(startId, null);
+                return START_NOT_STICKY;
+            }
+        }
+        if (bootstrapState.beginInitialization()) {
+            lastObservedServiceReady = false;
+            try {
+                prepareBootstrapTransport();
+                scheduleInitialization(intent, startId);
+            } catch (RuntimeException error) {
+                failBootstrap(startId, error);
+            }
+        } else if (bootstrapState.isReady()) {
+            try {
+                onReadyStartCommand(intent);
+            } catch (RuntimeException error) {
+                failBootstrap(startId, error);
+            }
         }
         return START_NOT_STICKY;
+    }
+
+    private void prepareBootstrapTransport() {
+        bootstrapHandler = new Handler(Looper.getMainLooper());
+        transportHandler = new Handler(Looper.getMainLooper(), new Handler.Callback() {
+            @Override public boolean handleMessage(Message message) {
+                Handler target;
+                synchronized (mLock) {
+                    if (bootstrapState.isStoppingOrClosed()) { return true; }
+                    target = bootstrapState.isReady() ? clientHandler : null;
+                    if (target == null) {
+                        if (pendingClientMessages.size() >= MAX_PENDING_CLIENT_MESSAGES) {
+                            pendingClientMessages.removeFirst();
+                        }
+                        pendingClientMessages.addLast(Message.obtain(message));
+                        return true;
+                    }
+                }
+                target.sendMessage(Message.obtain(message));
+                return true;
+            }
+        });
+    }
+
+    private void scheduleInitialization(final Intent intent, final int startId) {
+        final long delayMillis = getDebugInitializationDelay(intent);
+        final boolean failForTest = isDebuggable()
+                && intent.getBooleanExtra(EXTRA_TEST_FAIL_INITIALIZATION, false);
+        bootstrapWorker = new Thread(new Runnable() {
+            @Override public void run() {
+                if (delayMillis > 0L) {
+                    try {
+                        Thread.sleep(delayMillis);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+                Handler handler = bootstrapHandler;
+                if (handler != null) {
+                    handler.post(new Runnable() {
+                        @Override public void run() {
+                            completeInitialization(intent, startId, failForTest);
+                        }
+                    });
+                }
+            }
+        }, "voice-service-bootstrap");
+        bootstrapWorker.start();
+    }
+
+    private void completeInitialization(Intent intent, int startId, boolean failForTest) {
+        if (bootstrapState.get() != VoiceServiceBootstrapState.State.INITIALIZING) {
+            return;
+        }
+        try {
+            if (failForTest) {
+                throw new IllegalStateException("debug bootstrap failure");
+            }
+            initializeBaseResources();
+            initializeAfterPromotion(intent);
+            if (!bootstrapState.markReady()) {
+                failBootstrap(startId, null);
+                return;
+            }
+            lastObservedServiceReady = true;
+            drainPendingClientMessages();
+        } catch (RuntimeException error) {
+            failBootstrap(startId, error);
+        }
+    }
+
+    private void drainPendingClientMessages() {
+        while (true) {
+            Message message;
+            Handler target;
+            synchronized (mLock) {
+                if (!bootstrapState.isReady() || clientHandler == null
+                        || pendingClientMessages.isEmpty()) {
+                    return;
+                }
+                target = clientHandler;
+                message = pendingClientMessages.removeFirst();
+            }
+            target.sendMessage(message);
+        }
+    }
+
+    private long getDebugInitializationDelay(Intent intent) {
+        if (!isDebuggable()) { return 0L; }
+        return Math.max(0L, Math.min(7000L,
+                intent.getLongExtra(EXTRA_TEST_INITIALIZATION_DELAY_MILLIS, 0L)));
+    }
+
+    private boolean isDebuggable() {
+        return (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+    }
+
+    private void failBootstrap(int startId, @Nullable RuntimeException error) {
+        if (error != null) {
+            AppDiagnostics.recordFailure(getDiagnosticMode(),
+                    DiagnosticEvent.Stage.SERVICE_START_REQUESTED,
+                    DiagnosticEvent.Operation.PROMOTE_SERVICE, error);
+        }
+        VoiceTranslationActivity.persistFragmentPreference(
+                this, VoiceTranslationActivity.PAIRING_FRAGMENT);
+        cleanupResources();
+        stopSelf(startId);
     }
 
     protected boolean isAudioMute() {
@@ -193,7 +357,8 @@ public abstract class VoiceTranslationService extends GeneralService {
 
     public synchronized void speak(String result, CustomLocale language) {
         synchronized (mLock) {
-            if (tts.isActive() && !isAudioMute) {
+            if (bootstrapState.isReady() && tts != null && speechOutput != null
+                    && tts.isActive() && !isAudioMute) {
                 if (shouldStopMicDuringTTS()) {
                     stopVoiceRecorder();
                 }
@@ -253,12 +418,52 @@ public abstract class VoiceTranslationService extends GeneralService {
     // other
 
     @Override
-    public synchronized void onDestroy() {
-        removeForegroundNotification();
-        // Stop listening to voice
-        stopVoiceRecorder();
-        speechOutput.close();
+    public final synchronized void onDestroy() {
+        cleanupResources();
+        bootstrapState.markClosed();
         super.onDestroy();
+    }
+
+    private void cleanupResources() {
+        synchronized (mLock) {
+            if (resourcesCleaned) {
+                return;
+            }
+            resourcesCleaned = true;
+        }
+        bootstrapState.beginStopping();
+        lastObservedServiceReady = false;
+        Thread worker = bootstrapWorker;
+        bootstrapWorker = null;
+        if (worker != null) { worker.interrupt(); }
+        Handler handler = bootstrapHandler;
+        if (handler != null) { handler.removeCallbacksAndMessages(null); }
+        bootstrapHandler = null;
+        synchronized (mLock) { pendingClientMessages.clear(); }
+        try {
+            stopVoiceRecorder();
+        } catch (RuntimeException ignored) {
+            // Continue reverse cleanup; diagnostics never include exception text.
+        }
+        try {
+            cleanupAfterPromotion();
+        } catch (RuntimeException ignored) {
+            // A mode cleanup failure must not strand the foreground notification.
+        }
+        if (speechOutput != null) {
+            try {
+                speechOutput.close();
+            } catch (RuntimeException ignored) {
+                // Continue teardown.
+            }
+            speechOutput = null;
+        }
+        try {
+            removeForegroundNotification();
+        } catch (RuntimeException ignored) {
+            foregroundStarted = false;
+        }
+        bootstrapState.markClosed();
     }
 
     // communication
@@ -266,7 +471,10 @@ public abstract class VoiceTranslationService extends GeneralService {
     @Nullable
     @Override
     public IBinder onBind(Intent intent) {
-        return new Messenger(clientHandler).getBinder();
+        if (bootstrapState.isStoppingOrClosed() || transportHandler == null) {
+            return null;
+        }
+        return new Messenger(transportHandler).getBinder();
     }
 
     @Override
@@ -314,8 +522,10 @@ public abstract class VoiceTranslationService extends GeneralService {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(11, notification, getForegroundServiceTypes());
+                lastObservedForegroundServiceTypes = getForegroundServiceType();
             } else {
                 startForeground(11, notification);
+                lastObservedForegroundServiceTypes = 0;
             }
             foregroundStarted = true;
             AppDiagnostics.recordEvent(getDiagnosticMode(),
@@ -338,6 +548,14 @@ public abstract class VoiceTranslationService extends GeneralService {
                 : DiagnosticEvent.Mode.WALKIE_TALKIE;
     }
 
+    static int getLastObservedForegroundServiceTypes() {
+        return lastObservedForegroundServiceTypes;
+    }
+
+    static boolean wasLastObservedServiceReady() {
+        return lastObservedServiceReady;
+    }
+
     private void removeForegroundNotification() {
         if (!foregroundStarted) {
             return;
@@ -356,6 +574,9 @@ public abstract class VoiceTranslationService extends GeneralService {
     }
 
     protected boolean executeCommand(int command, Bundle data) {
+        if (!bootstrapState.isReady()) {
+            return false;
+        }
         if (!super.executeCommand(command, data)) {
             switch (command) {
                 case START_MIC:
@@ -375,8 +596,12 @@ public abstract class VoiceTranslationService extends GeneralService {
                     isAudioMute = true;
                     if (utterancesCurrentlySpeaking > 0) {
                         utterancesCurrentlySpeaking = 0;
-                        speechOutput.stop();
-                        ttsListener.onDone("");
+                        if (speechOutput != null) {
+                            speechOutput.stop();
+                        }
+                        if (ttsListener != null) {
+                            ttsListener.onDone("");
+                        }
                     }
                     return true;
                 case SET_EDIT_TEXT_OPEN:

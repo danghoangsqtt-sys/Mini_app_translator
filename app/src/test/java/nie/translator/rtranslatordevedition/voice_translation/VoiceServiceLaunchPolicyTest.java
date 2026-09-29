@@ -45,7 +45,9 @@ public class VoiceServiceLaunchPolicyTest {
         assertTrue(conversation.contains("if (!prepareVoiceServiceConnection())"));
         assertTrue(walkie.contains("if (!prepareVoiceServiceConnection())"));
         assertTrue(fragment.contains("if (voiceTranslationServiceCommunicator != null)"));
-        assertTrue(fragment.contains("VoiceTranslationActivity.PAIRING_FRAGMENT"));
+        assertTrue(fragment.contains("activity.prepareVoiceServicePermission"));
+        assertTrue(activity.contains("handleVoicePermissionDenied"));
+        assertTrue(activity.contains("persistFragmentPreference(this, PAIRING_FRAGMENT)"));
     }
 
     private static void assertGuardBeforeStart(String source, String method, boolean bluetoothRequired) {

@@ -33,10 +33,13 @@ import android.preference.PreferenceManager;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.widget.Toast;
 import androidx.annotation.CallSuper;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.TaskStackBuilder;
@@ -46,6 +49,7 @@ import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import nie.translator.rtranslatordevedition.GeneralActivity;
 import nie.translator.rtranslatordevedition.Global;
 import nie.translator.rtranslatordevedition.R;
@@ -91,6 +95,11 @@ public class VoiceTranslationActivity extends GeneralActivity {
     private static final String BLUETOOTH_SCAN_PERMISSION = "android.permission.BLUETOOTH_SCAN";
     private static final String BLUETOOTH_CONNECT_PERMISSION = "android.permission.BLUETOOTH_CONNECT";
     private static final String BLUETOOTH_ADVERTISE_PERMISSION = "android.permission.BLUETOOTH_ADVERTISE";
+    private static final String STATE_PERMISSION_NEXT_TOKEN = "voicePermissionNextToken";
+    private static final String STATE_PERMISSION_PENDING_MODE = "voicePermissionPendingMode";
+    private static final String STATE_PERMISSION_PENDING_TOKEN = "voicePermissionPendingToken";
+    private static final String STATE_PERMISSION_GRANTED_MODE = "voicePermissionGrantedMode";
+    private static final String STATE_PERMISSION_GRANTED_TOKEN = "voicePermissionGrantedToken";
     //objects
     private Global global;
     private Fragment fragment;
@@ -102,6 +111,8 @@ public class VoiceTranslationActivity extends GeneralActivity {
     private ArrayList<ServiceConnectionHandle> pendingConversationConnections = new ArrayList<>();
     private ArrayList<ServiceConnectionHandle> pendingWalkieTalkieConnections = new ArrayList<>();
     private Handler mainHandler;  // handler that can be used to post to the main thread
+    private VoiceServicePermissionState voicePermissionState;
+    private ActivityResultLauncher<String[]> voicePermissionLauncher;
     private final OnBackPressedCallback backPressedCallback = new OnBackPressedCallback(true) {
         @Override
         public void handleOnBackPressed() {
@@ -115,6 +126,10 @@ public class VoiceTranslationActivity extends GeneralActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        voicePermissionState = restoreVoicePermissionState(savedInstanceState);
+        voicePermissionLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestMultiplePermissions(),
+                this::onVoicePermissionResult);
         getOnBackPressedDispatcher().addCallback(this, backPressedCallback);
         setContentView(R.layout.activity_main);
         global = (Global) getApplication();
@@ -192,6 +207,13 @@ public class VoiceTranslationActivity extends GeneralActivity {
     }
 
     public void setFragment(int fragmentName) {
+        if (voicePermissionState != null) {
+            if (fragmentName == CONVERSATION_FRAGMENT || fragmentName == WALKIE_TALKIE_FRAGMENT) {
+                voicePermissionState.retainOnlyMode(fragmentName);
+            } else {
+                voicePermissionState.clear();
+            }
+        }
         switch (fragmentName) {
             case PAIRING_FRAGMENT: {
                 // possible stop of the Conversation and WalkieTalkie Service
@@ -304,6 +326,100 @@ public class VoiceTranslationActivity extends GeneralActivity {
                 true,
                 toEvaluatorSearchResult(searchResult));
         return toSearchStatus(capability, searchResult);
+    }
+
+    boolean prepareVoiceServicePermission(int mode) {
+        VoiceServicePermissionState.Decision decision = voicePermissionState.request(
+                mode, Tools.hasPermissions(this, VoiceTranslationService.REQUIRED_PERMISSIONS));
+        if (decision.action == VoiceServicePermissionState.Action.PROCEED) {
+            return true;
+        }
+        if (decision.action == VoiceServicePermissionState.Action.LAUNCH) {
+            try {
+                voicePermissionLauncher.launch(VoiceTranslationService.REQUIRED_PERMISSIONS);
+            } catch (RuntimeException error) {
+                AppDiagnostics.recordFailure(DiagnosticEvent.Mode.fromPersistedFragment(mode),
+                        DiagnosticEvent.Stage.UI_ACTION,
+                        mode == CONVERSATION_FRAGMENT
+                                ? DiagnosticEvent.Operation.START_CONVERSATION
+                                : DiagnosticEvent.Operation.START_WALKIE_TALKIE,
+                        error);
+                VoiceServicePermissionState.Result result = voicePermissionState.complete(false);
+                if (result != null) {
+                    handleVoicePermissionDenied(result.mode);
+                }
+            }
+        }
+        return false;
+    }
+
+    boolean consumeVoiceServicePermissionGrant(int mode, int token) {
+        return voicePermissionState.consumeGranted(mode, token);
+    }
+
+    private void onVoicePermissionResult(Map<String, Boolean> ignored) {
+        boolean granted = Tools.hasPermissions(this, VoiceTranslationService.REQUIRED_PERMISSIONS);
+        VoiceServicePermissionState.Result result = voicePermissionState.complete(granted);
+        if (result == null) {
+            return;
+        }
+        if (!granted) {
+            handleVoicePermissionDenied(result.mode);
+            return;
+        }
+        VoiceTranslationFragment active = findActiveVoiceTranslationFragment();
+        if (active != null) {
+            active.onVoiceServicePermissionGranted(result.mode, result.token);
+        }
+    }
+
+    private void handleVoicePermissionDenied(int mode) {
+        AppDiagnostics.recordEvent(DiagnosticEvent.Mode.fromPersistedFragment(mode),
+                DiagnosticEvent.Stage.UI_ACTION,
+                mode == CONVERSATION_FRAGMENT
+                        ? DiagnosticEvent.Operation.START_CONVERSATION
+                        : DiagnosticEvent.Operation.START_WALKIE_TALKIE,
+                DiagnosticEvent.ErrorCategory.PERMISSION);
+        Toast.makeText(this, R.string.error_missing_mic_permissions, Toast.LENGTH_LONG).show();
+        persistFragmentPreference(this, PAIRING_FRAGMENT);
+        setFragment(PAIRING_FRAGMENT);
+    }
+
+    @Nullable
+    private VoiceTranslationFragment findActiveVoiceTranslationFragment() {
+        Fragment top = getSupportFragmentManager().findFragmentById(R.id.fragment_container);
+        if (top instanceof VoiceTranslationFragment) {
+            return (VoiceTranslationFragment) top;
+        }
+        if (top instanceof ConversationFragment) {
+            Fragment child = ((ConversationFragment) top).getCurrentFragment();
+            if (child instanceof VoiceTranslationFragment) {
+                return (VoiceTranslationFragment) child;
+            }
+        }
+        return null;
+    }
+
+    private static VoiceServicePermissionState restoreVoicePermissionState(@Nullable Bundle state) {
+        if (state == null) {
+            return new VoiceServicePermissionState();
+        }
+        return new VoiceServicePermissionState(
+                state.getInt(STATE_PERMISSION_NEXT_TOKEN, 1),
+                state.getInt(STATE_PERMISSION_PENDING_MODE, VoiceServicePermissionState.MODE_NONE),
+                state.getInt(STATE_PERMISSION_PENDING_TOKEN, 0),
+                state.getInt(STATE_PERMISSION_GRANTED_MODE, VoiceServicePermissionState.MODE_NONE),
+                state.getInt(STATE_PERMISSION_GRANTED_TOKEN, 0));
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        outState.putInt(STATE_PERMISSION_NEXT_TOKEN, voicePermissionState.getNextToken());
+        outState.putInt(STATE_PERMISSION_PENDING_MODE, voicePermissionState.getPendingMode());
+        outState.putInt(STATE_PERMISSION_PENDING_TOKEN, voicePermissionState.getPendingToken());
+        outState.putInt(STATE_PERMISSION_GRANTED_MODE, voicePermissionState.getGrantedMode());
+        outState.putInt(STATE_PERMISSION_GRANTED_TOKEN, voicePermissionState.getGrantedToken());
+        super.onSaveInstanceState(outState);
     }
 
     private BluetoothCapabilityEvaluator.SearchResult toEvaluatorSearchResult(int searchResult) {
@@ -684,7 +800,8 @@ public class VoiceTranslationActivity extends GeneralActivity {
                                     CustomServiceConnection connection,
                                     boolean serviceStarted) {
                 releaseConversationRequest(cancelled, connection,
-                        serviceStarted && (connection == null || !connection.hasEverConnected()));
+                        serviceStarted && (!cancelled.wasServiceReady()
+                                || connection == null || !connection.hasEverConnected()));
             }
         });
         pendingConversationConnections.add(handle);
@@ -751,7 +868,8 @@ public class VoiceTranslationActivity extends GeneralActivity {
                                     CustomServiceConnection connection,
                                     boolean serviceStarted) {
                 releaseWalkieTalkieRequest(cancelled, connection,
-                        serviceStarted && (connection == null || !connection.hasEverConnected()));
+                        serviceStarted && (!cancelled.wasServiceReady()
+                                || connection == null || !connection.hasEverConnected()));
             }
         });
         pendingWalkieTalkieConnections.add(handle);

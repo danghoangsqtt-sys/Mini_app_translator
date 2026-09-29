@@ -23,6 +23,7 @@ public final class ServiceConnectionHandle {
     private CancellationListener cancellationListener;
     private CustomServiceConnection connection;
     private boolean serviceStarted;
+    private boolean serviceReady;
     private boolean cancelled;
     private boolean terminal;
 
@@ -94,6 +95,19 @@ public final class ServiceConnectionHandle {
 
     public synchronized boolean wasServiceStarted() {
         return serviceStarted;
+    }
+
+    /** Records the first READY snapshot returned by the service. */
+    public synchronized boolean markServiceReady() {
+        if (cancelled || terminal || !serviceStarted) {
+            return false;
+        }
+        serviceReady = true;
+        return true;
+    }
+
+    public synchronized boolean wasServiceReady() {
+        return serviceReady;
     }
 
     /** Clears ownership after bind failure/death or explicit Activity release. */

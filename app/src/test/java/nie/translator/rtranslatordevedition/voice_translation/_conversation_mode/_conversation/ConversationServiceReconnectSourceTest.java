@@ -33,13 +33,16 @@ public class ConversationServiceReconnectSourceTest {
                 + "voice_translation/_conversation_mode/_conversation/ConversationService.java");
         String source = new String(Files.readAllBytes(serviceFile.toPath()), Charset.forName("UTF-8"));
 
-        int onDestroy = source.indexOf("public void onDestroy()");
-        int lifecycleDestroyed = source.indexOf("scoReconnectCoordinator.destroy();", onDestroy);
-        int helperStopped = source.indexOf("mBluetoothHelper.stop();", onDestroy);
+        int cleanup = source.indexOf("protected void cleanupAfterPromotion()");
+        int lifecycleClosed = source.indexOf("closed = true;", cleanup);
+        int lifecycleDestroyed = source.indexOf("scoReconnectCoordinator.destroy();", cleanup);
+        int helperStopped = source.indexOf("mBluetoothHelper.stop();", cleanup);
         assertTrue("destroy lifecycle state must precede helper teardown",
-                lifecycleDestroyed >= 0 && lifecycleDestroyed < helperStopped);
+                lifecycleClosed >= 0 && lifecycleClosed < lifecycleDestroyed
+                        && lifecycleDestroyed < helperStopped);
         assertTrue(source.contains("scoReconnectCoordinator.scheduleReconnect(1000);"));
+        assertTrue(source.contains("if (!isGenerationActive(generation))"));
         assertFalse(source.contains("static Handler mHandler"));
-        assertFalse(source.contains("removeCallbacksAndMessages(null)"));
+        assertTrue(source.contains("mainHandler.removeCallbacksAndMessages(null)"));
     }
 }

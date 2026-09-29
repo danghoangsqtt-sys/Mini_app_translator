@@ -17,6 +17,7 @@
 package nie.translator.rtranslatordevedition.voice_translation._conversation_mode._conversation;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Bundle;
 import android.os.Handler;
@@ -56,7 +57,8 @@ public class ConversationService extends VoiceTranslationService {
     private ConversationBluetoothCommunicator.Callback communicationCallback;
     private Handler mainHandler;
     private ScoReconnectCoordinator scoReconnectCoordinator;
-    private boolean closed;
+    private volatile boolean closed = true;
+    private int lifecycleGeneration;
 
     @Override
     protected int getForegroundServiceTypes() {
@@ -71,8 +73,9 @@ public class ConversationService extends VoiceTranslationService {
 
 
     @Override
-    public void onCreate() {
-        super.onCreate();
+    protected void initializeAfterPromotion(Intent intent) {
+        closed = false;
+        final int generation = ++lifecycleGeneration;
         global = (Global) getApplication();
         createController();
         mainHandler = new Handler(Looper.getMainLooper());
@@ -89,19 +92,20 @@ public class ConversationService extends VoiceTranslationService {
         }, new ScoReconnectCoordinator.Reconnector() {
             @Override
             public void reconnect() {
-                if (mBluetoothHelper != null) {
+                if (isGenerationActive(generation) && mBluetoothHelper != null) {
                     mBluetoothHelper.stop();
                     mBluetoothHelper.start();
                 }
             }
         });
         // wake lock initialization (to keep the process active when the phone is on standby)
-        acquireWakeLock();
+        acquireWakeLock(generation);
         //startBluetoothSco
         mBluetoothHelper = new BluetoothHelper(this);
         clientHandler = new Handler(new Handler.Callback() {
             @Override
             public boolean handleMessage(final android.os.Message message) {
+                if (closed) { return true; }
                 int command = message.getData().getInt("command", -1);
                 if (command != -1) {
                     if (!ConversationService.super.executeCommand(command, message.getData())) {
@@ -110,6 +114,7 @@ public class ConversationService extends VoiceTranslationService {
                                 global.getLanguage(false,new Global.GetLocaleListener() {
                                     @Override
                                     public void onSuccess(CustomLocale language) {
+                                        if (closed) { return; }
                                         String text = message.getData().getString("text");
                                         if (text != null) {
                                             GuiMessage guiMessage = new GuiMessage(new Message(global, text), true, true);
@@ -124,7 +129,7 @@ public class ConversationService extends VoiceTranslationService {
 
                                     @Override
                                     public void onFailure(int[] reasons, long value) {
-                                        ConversationService.super.notifyError(reasons, value);
+                                        if (!closed) { ConversationService.super.notifyError(reasons, value); }
                                     }
                                 });
                                 break;
@@ -137,6 +142,7 @@ public class ConversationService extends VoiceTranslationService {
         communicationCallback = new ConversationBluetoothCommunicator.Callback() {
             @Override
             public void onMessageReceived(final Message message) {
+                if (closed) { return; }
                 super.onMessageReceived(message);
                 global.getLanguage(false,new Global.GetLocaleListener() {
                     @Override
@@ -147,13 +153,14 @@ public class ConversationService extends VoiceTranslationService {
 
                     @Override
                     public void onFailure(int[] reasons, long value) {
-                        ConversationService.super.notifyError(reasons, value);
+                        if (!closed) { ConversationService.super.notifyError(reasons, value); }
                     }
                 });
             }
 
             @Override
             public void onDisconnected(GuiPeer peer, int peersLeft) {
+                if (closed) { return; }
                 super.onDisconnected(peer, peersLeft);
                 if (peersLeft == 0) {
                     VoiceTranslationActivity.persistFragmentPreference(
@@ -167,10 +174,18 @@ public class ConversationService extends VoiceTranslationService {
             communicator.addCallback(communicationCallback);
         }
 
-        mBluetoothHelper.start();
+        if (isGenerationActive(generation)) {
+            mBluetoothHelper.start();
+        }
+    }
+
+    @Override
+    protected void onReadyStartCommand(Intent intent) {
+        // Conversation has no mutable start extras after its first successful bootstrap.
     }
 
     private void sendMessage(ConversationMessage conversationMessage) {
+        if (closed || global == null) { return; }
         ConversationBluetoothCommunicator communicator = global.getBluetoothCommunicator();
         if (communicator != null) {
             communicator.sendMessage(new Message(global, ConversationPayloadCodec.encode(conversationMessage.getPayload().getText(), conversationMessage.getPayload().getLanguage())));
@@ -187,22 +202,25 @@ public class ConversationService extends VoiceTranslationService {
         controller = new ConversationOnDeviceController(speech, translation,
                 new nie.translator.rtranslatordevedition.voice_translation.engines.EngineTurnCoordinator(speech, translation, null),
                 new ConversationOnDeviceController.Listener() {
-                    @Override public void onPartial(String text) { notifyMessage(new GuiMessage(new Message(global, text), true, false)); }
+                    @Override public void onPartial(String text) { if (!closed) { notifyMessage(new GuiMessage(new Message(global, text), true, false)); } }
                     @Override public void onOutboundFinal(String text, CustomLocale language) {
+                        if (closed) { return; }
                         ConversationService.this.sendMessage(new ConversationMessage(new CloudApiText(text, language)));
                         GuiMessage message = new GuiMessage(new Message(global, text), true, true); notifyMessage(message); addMessage(message);
                     }
                     @Override public void onIncomingText(String text, CustomLocale language) {
+                        if (closed) { return; }
                         speak(text, language); GuiMessage message = new GuiMessage(new Message(global, text), false, true); notifyMessage(message); addMessage(message);
                     }
                     @Override public void onError(nie.translator.rtranslatordevedition.voice_translation.engines.EngineError error,
                                                   nie.translator.rtranslatordevedition.voice_translation.engines.EngineServiceErrorMapper.OperationKind kind) {
+                        if (closed) { return; }
                         if (kind == nie.translator.rtranslatordevedition.voice_translation.engines.EngineServiceErrorMapper.OperationKind.TRANSLATION
                                 || kind == nie.translator.rtranslatordevedition.voice_translation.engines.EngineServiceErrorMapper.OperationKind.LANGUAGE_DETECTION) {
                             notifyRecoverableEngineError(nie.translator.rtranslatordevedition.voice_translation.engines.EngineServiceErrorMapper.map(error, kind));
                         } else { notifyEngineError(error, kind); }
                     }
-                    @Override public void onTurnEnded() { finishOnDeviceTurn(); }
+                    @Override public void onTurnEnded() { if (!closed) { finishOnDeviceTurn(); } }
                 });
     }
 
@@ -225,18 +243,26 @@ public class ConversationService extends VoiceTranslationService {
 
     @Override
     protected boolean shouldStopMicDuringTTS() {
-        return !mBluetoothHelper.isOnHeadsetSco();
+        return mBluetoothHelper == null || !mBluetoothHelper.isOnHeadsetSco();
     }
 
     @Override
     protected boolean isBluetoothHeadsetConnected() {
-        return mBluetoothHelper.isOnHeadsetSco();
+        return mBluetoothHelper != null && mBluetoothHelper.isOnHeadsetSco();
     }
 
-    private void startWakeLockReactivationTimer(final Timer.Callback callback) {
+    private boolean isGenerationActive(int generation) {
+        return !closed && lifecycleGeneration == generation;
+    }
+
+    private void startWakeLockReactivationTimer(final Timer.Callback callback,
+                                                final int generation) {
         mainHandler.post(new Runnable() {
             @Override
             public void run() {
+                if (!isGenerationActive(generation)) {
+                    return;
+                }
                 wakeLockTimer = new Timer(WAKELOCK_TIMEOUT - 10000);  //si riattiva 10 secondi prima cosi da essere sicuri che non ci siano istanti in cui il wakelock è rilasciato
                 wakeLockTimer.setCallback(callback);
                 wakeLockTimer.start();
@@ -245,47 +271,74 @@ public class ConversationService extends VoiceTranslationService {
     }
 
     private void resetWakeLockReactivationTimer() {
-        mainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                if (wakeLockTimer != null) {
-                    wakeLockTimer.cancel();
-                    wakeLockTimer = null;
-                }
-            }
-        });
+        if (wakeLockTimer != null) {
+            try { wakeLockTimer.cancel(); } catch (RuntimeException ignored) { }
+            wakeLockTimer = null;
+        }
     }
 
-    private void acquireWakeLock() {
+    private void acquireWakeLock(final int generation) {
+        if (!isGenerationActive(generation)) {
+            return;
+        }
         PowerManager pm = (PowerManager) this.getSystemService(Context.POWER_SERVICE);
         screenWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "speechGoogleUserEdition:screenWakeLock");
         screenWakeLock.acquire(WAKELOCK_TIMEOUT);
         startWakeLockReactivationTimer(new Timer.Callback() {
             @Override
             public void onFinished() {
-                acquireWakeLock();
+                final Handler handler = mainHandler;
+                if (!isGenerationActive(generation) || handler == null) {
+                    return;
+                }
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (!isGenerationActive(generation)) { return; }
+                        releaseWakeLock();
+                        acquireWakeLock(generation);
+                    }
+                });
             }
-        });
+        }, generation);
     }
 
     @Override
-    public void onDestroy() {
+    protected void cleanupAfterPromotion() {
+        if (closed) {
+            return;
+        }
         // Mark lifecycle ended before Bluetooth teardown can synchronously emit SCO callbacks.
         closed = true;
+        lifecycleGeneration++;
         VoiceTranslationActivity.persistFragmentPreference(this, VoiceTranslationActivity.PAIRING_FRAGMENT);
-        ConversationBluetoothCommunicator communicator = global.getBluetoothCommunicator();
+        ConversationBluetoothCommunicator communicator = global == null ? null : global.getBluetoothCommunicator();
         if (communicator != null && communicationCallback != null) { communicator.removeCallback(communicationCallback); }
-        scoReconnectCoordinator.destroy();
-        if (controller != null) { controller.close(); controller = null; }
+        if (scoReconnectCoordinator != null) {
+            try { scoReconnectCoordinator.destroy(); } catch (RuntimeException ignored) { }
+            scoReconnectCoordinator = null;
+        }
+        if (controller != null) {
+            try { controller.close(); } catch (RuntimeException ignored) { }
+            controller = null;
+        }
         //stop Bluetooth helper
-        mBluetoothHelper.stop();
-        super.onDestroy();
+        if (mBluetoothHelper != null) {
+            try { mBluetoothHelper.stop(); } catch (RuntimeException ignored) { }
+            mBluetoothHelper = null;
+        }
         //release wake lock
         resetWakeLockReactivationTimer();
+        releaseWakeLock();
+        if (mainHandler != null) { mainHandler.removeCallbacksAndMessages(null); }
+        communicationCallback = null;
+        clientHandler = null;
+    }
+
+    private void releaseWakeLock() {
         if (screenWakeLock != null) {
-            while (screenWakeLock.isHeld()) {
-                screenWakeLock.release();
-            }
+            try {
+                while (screenWakeLock.isHeld()) { screenWakeLock.release(); }
+            } catch (RuntimeException ignored) { }
             screenWakeLock = null;
         }
     }
@@ -301,6 +354,7 @@ public class ConversationService extends VoiceTranslationService {
 
         @Override
         public void onScoAudioConnected() {
+            if (closed) { return; }
             Bundle bundle = new Bundle();
             bundle.putInt("callback", ON_CONNECTED_BLUETOOTH_HEADSET);
             notifyToClient(bundle);
@@ -308,10 +362,11 @@ public class ConversationService extends VoiceTranslationService {
 
         @Override
         public void onScoAudioDisconnected() {
+            if (closed) { return; }
             Bundle bundle = new Bundle();
             bundle.putInt("callback", ON_DISCONNECTED_BLUETOOTH_HEADSET);
             notifyToClient(bundle);
-            scoReconnectCoordinator.scheduleReconnect(1000);
+            if (scoReconnectCoordinator != null) { scoReconnectCoordinator.scheduleReconnect(1000); }
         }
 
         @Override

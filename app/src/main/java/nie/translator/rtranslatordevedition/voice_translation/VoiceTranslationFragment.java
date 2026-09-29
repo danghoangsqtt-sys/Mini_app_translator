@@ -18,7 +18,6 @@ package nie.translator.rtranslatordevedition.voice_translation;
 
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -26,7 +25,6 @@ import android.view.View;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
-import androidx.annotation.CallSuper;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
@@ -40,7 +38,6 @@ import nie.translator.rtranslatordevedition.R;
 import nie.translator.rtranslatordevedition.api_management.ApiManagementActivity;
 import nie.translator.rtranslatordevedition.tools.ErrorCodes;
 import nie.translator.rtranslatordevedition.tools.ServiceConnectionHandle;
-import nie.translator.rtranslatordevedition.tools.Tools;
 import nie.translator.rtranslatordevedition.tools.gui.ButtonKeyboard;
 import nie.translator.rtranslatordevedition.tools.gui.ButtonMic;
 import nie.translator.rtranslatordevedition.tools.gui.ButtonSound;
@@ -68,7 +65,6 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
     protected VoiceTranslationService.VoiceTranslationServiceCommunicator voiceTranslationServiceCommunicator;
     protected VoiceTranslationService.VoiceTranslationServiceCallback voiceTranslationServiceCallback;
     protected ServiceConnectionHandle serviceConnectionHandle;
-    private boolean waitingForServicePermission;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -145,6 +141,7 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
         keyboard.setOnClickListenerForActivated(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
+                if (!hasLiveCommunicator()) { return; }
                 isEditTextOpen = true;
                 keyboard.generateEditText(activity, VoiceTranslationFragment.this, microphone, editText, true);
                 voiceTranslationServiceCommunicator.setEditTextOpen(true);
@@ -164,13 +161,15 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
                         break;
                     case ButtonMic.STATE_RETURN:
                         isEditTextOpen = false;
-                        voiceTranslationServiceCommunicator.setEditTextOpen(false);
+                        sendEditTextState(false);
                         microphone.deleteEditText(activity, VoiceTranslationFragment.this, keyboard, editText);
                         break;
                     case ButtonMic.STATE_SEND:
                         // sending the message to be translated to the service
-                        voiceTranslationServiceCommunicator.receiveText(editText.getText().toString());
-                        editText.setText("");
+                        if (hasLiveCommunicator()) {
+                            voiceTranslationServiceCommunicator.receiveText(editText.getText().toString());
+                            editText.setText("");
+                        }
                         break;
                 }
             }
@@ -180,7 +179,7 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
             public void onClick(View v) {
                 if (microphone.getState() == ButtonMic.STATE_RETURN) {
                     isEditTextOpen = false;
-                    voiceTranslationServiceCommunicator.setEditTextOpen(false);
+                    sendEditTextState(false);
                     microphone.deleteEditText(activity, VoiceTranslationFragment.this, keyboard, editText);
                 }
             }
@@ -190,7 +189,7 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
             public void onClick(View v) {
                 if (microphone.getState() == ButtonMic.STATE_RETURN) {
                     isEditTextOpen = false;
-                    voiceTranslationServiceCommunicator.setEditTextOpen(false);
+                    sendEditTextState(false);
                     microphone.deleteEditText(activity, VoiceTranslationFragment.this, keyboard, editText);
                 } else {
                     Toast.makeText(activity, R.string.error_missing_mic_permissions, Toast.LENGTH_SHORT).show();
@@ -202,7 +201,7 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
             public void onClick(View v) {
                 if (microphone.getState() == ButtonMic.STATE_RETURN) {
                     isEditTextOpen = false;
-                    voiceTranslationServiceCommunicator.setEditTextOpen(false);
+                    sendEditTextState(false);
                     microphone.deleteEditText(activity, VoiceTranslationFragment.this, keyboard, editText);
                 } else {
                     deactivatedClickListener.onClick(v);
@@ -214,7 +213,7 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
             public void onClick(View v) {
                 if (microphone.getState() == ButtonMic.STATE_RETURN) {
                     isEditTextOpen = false;
-                    voiceTranslationServiceCommunicator.setEditTextOpen(false);
+                    sendEditTextState(false);
                     microphone.deleteEditText(activity, VoiceTranslationFragment.this, keyboard, editText);
                 } else {
                     Toast.makeText(activity, getResources().getString(R.string.error_invalid_key), Toast.LENGTH_SHORT).show();
@@ -226,16 +225,24 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
     protected void connectToService() {
     }
 
-    /** Prevents an impossible microphone foreground-service start and owns the grant retry. */
+    protected abstract int getVoiceServicePermissionMode();
+
+    /** Prevents an impossible microphone foreground-service start; Activity owns retry state. */
     protected final boolean prepareVoiceServiceConnection() {
-        if (Tools.hasPermissions(requireContext(), VoiceTranslationService.REQUIRED_PERMISSIONS)) {
-            waitingForServicePermission = false;
-            return true;
+        return activity.prepareVoiceServicePermission(getVoiceServicePermissionMode());
+    }
+
+    final void onVoiceServicePermissionGranted(int mode, int token) {
+        if (!isAdded() || activity == null || mode != getVoiceServicePermissionMode()) {
+            return;
         }
-        waitingForServicePermission = true;
-        requestPermissions(VoiceTranslationService.REQUIRED_PERMISSIONS,
-                VoiceTranslationService.REQUEST_CODE_REQUIRED_PERMISSIONS);
-        return false;
+        if (!getLifecycle().getCurrentState().isAtLeast(
+                androidx.lifecycle.Lifecycle.State.STARTED)) {
+            return;
+        }
+        if (activity.consumeVoiceServicePermissionGrant(mode, token)) {
+            connectToService();
+        }
     }
 
     @Override
@@ -248,9 +255,13 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
     }
 
     public void restoreAttributesFromService() {
+        if (!hasLiveCommunicator()) { return; }
         voiceTranslationServiceCommunicator.getAttributes(new VoiceTranslationService.AttributesListener() {
             @Override
             public void onSuccess(ArrayList<GuiMessage> messages, boolean isMicMute, boolean isAudioMute, final boolean isEditTextOpen, boolean isBluetoothHeadsetConnected) {
+                if (serviceConnectionHandle != null) {
+                    serviceConnectionHandle.markServiceReady();
+                }
                 // initialization with service values
                 mAdapter = new MessagesAdapter(messages, new MessagesAdapter.Callback() {
                     @Override
@@ -285,6 +296,11 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
 
     @Override
     public void startMicrophone(boolean changeAspect) {
+        if (!hasLiveCommunicator()) {
+            microphone.setMute(true);
+            deactivateInputs(DeactivableButton.DEACTIVATED);
+            return;
+        }
         if (changeAspect) {
             microphone.setMute(false);
         }
@@ -302,13 +318,16 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
     }
 
     protected void startSound() {
+        if (!hasLiveCommunicator()) { return; }
         sound.setMute(false);
         voiceTranslationServiceCommunicator.startSound();
     }
 
     protected void stopSound() {
         sound.setMute(true);
-        voiceTranslationServiceCommunicator.stopSound();
+        if (voiceTranslationServiceCommunicator != null) {
+            voiceTranslationServiceCommunicator.stopSound();
+        }
     }
 
     protected void deactivateInputs(int cause) {
@@ -331,8 +350,18 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
 
     public void deleteEditText() {
         isEditTextOpen = false;
-        voiceTranslationServiceCommunicator.setEditTextOpen(false);
+        sendEditTextState(false);
         microphone.deleteEditText(activity, VoiceTranslationFragment.this, keyboard, editText);
+    }
+
+    private boolean hasLiveCommunicator() {
+        return voiceTranslationServiceCommunicator != null;
+    }
+
+    private void sendEditTextState(boolean open) {
+        if (voiceTranslationServiceCommunicator != null) {
+            voiceTranslationServiceCommunicator.setEditTextOpen(open);
+        }
     }
 
     public boolean isInputActive() {
@@ -341,48 +370,6 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
 
     public void setInputActive(boolean inputActive) {
         isInputActive = inputActive;
-    }
-
-    /**
-     * Handles user acceptance (or denial) of our permission request.
-     */
-    @CallSuper
-    @Override
-    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-
-        if (requestCode != VoiceTranslationService.REQUEST_CODE_REQUIRED_PERMISSIONS) {
-            return;
-        }
-
-        boolean servicePermissionRequest = waitingForServicePermission;
-        waitingForServicePermission = false;
-        boolean denied = grantResults.length == 0
-                || !Tools.hasPermissions(requireContext(), VoiceTranslationService.REQUIRED_PERMISSIONS);
-        for (int grantResult : grantResults) {
-            denied |= grantResult == PackageManager.PERMISSION_DENIED;
-        }
-        if (denied) {
-            Toast.makeText(activity, R.string.error_missing_mic_permissions, Toast.LENGTH_LONG).show();
-            if (servicePermissionRequest) {
-                VoiceTranslationActivity.persistFragmentPreference(
-                        requireContext(), VoiceTranslationActivity.PAIRING_FRAGMENT);
-                activity.exitFromVoiceTranslation();
-            } else {
-                deactivateInputs(DeactivableButton.DEACTIVATED_FOR_MISSING_MIC_PERMISSION);
-            }
-            return;
-        }
-
-        if (servicePermissionRequest) {
-            connectToService();
-            return;
-        }
-
-        // possible activation of the mic
-        if (!microphone.isMute() && microphone.getActivationStatus() == DeactivableButton.ACTIVATED) {
-            startMicrophone(false);
-        }
     }
 
     public class VoiceTranslationServiceCallback extends VoiceTranslationService.VoiceTranslationServiceCallback {
@@ -459,7 +446,9 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
                         activity.showGoogleTTSErrorDialog();
                         break;
                     case VoiceTranslationService.MISSING_MIC_PERMISSION: {
-                        requestPermissions(VoiceTranslationService.REQUIRED_PERMISSIONS, VoiceTranslationService.REQUEST_CODE_REQUIRED_PERMISSIONS);
+                        if (prepareVoiceServiceConnection()) {
+                            connectToService();
+                        }
                         break;
                     }
                     case VoiceTranslationService.MISSING_NEARBY_PERMISSION: {

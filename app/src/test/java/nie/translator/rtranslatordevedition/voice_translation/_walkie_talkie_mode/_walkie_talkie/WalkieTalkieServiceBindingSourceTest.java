@@ -64,14 +64,14 @@ public class WalkieTalkieServiceBindingSourceTest {
         int secondStop = source.indexOf("stopSecondLanguageCommunication();");
         int firstRelease = source.indexOf("releaseBindings(firstLanguageBindingAttempts");
         int secondRelease = source.indexOf("releaseBindings(secondLanguageBindingAttempts");
-        int parentDestroy = source.indexOf("super.onDestroy();");
+        int cleanupHook = source.indexOf("protected void cleanupAfterPromotion()");
 
         assertTrue("onDestroy must stop both communicators before releasing bindings",
                 firstStop >= 0 && secondStop > firstStop);
         assertTrue("onDestroy must release both connection attempt sets",
                 firstRelease > secondStop && secondRelease > firstRelease);
-        assertTrue("onDestroy must always continue to the parent cleanup after local cleanup",
-                parentDestroy > secondRelease);
+        assertTrue("cleanup must be owned by the base service hook",
+                cleanupHook >= 0 && cleanupHook < firstStop);
     }
 
     private static String readFile(File source) throws IOException {

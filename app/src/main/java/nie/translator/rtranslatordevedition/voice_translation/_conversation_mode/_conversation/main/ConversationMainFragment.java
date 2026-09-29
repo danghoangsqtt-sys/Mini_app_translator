@@ -30,6 +30,7 @@ import nie.translator.rtranslatordevedition.R;
 import nie.translator.rtranslatordevedition.tools.services_communication.ServiceCommunicator;
 import nie.translator.rtranslatordevedition.tools.services_communication.ServiceCommunicatorListener;
 import nie.translator.rtranslatordevedition.voice_translation.VoiceTranslationFragment;
+import nie.translator.rtranslatordevedition.voice_translation.VoiceTranslationActivity;
 import nie.translator.rtranslatordevedition.voice_translation._conversation_mode._conversation.ConversationService;
 
 
@@ -139,6 +140,11 @@ public class ConversationMainFragment extends VoiceTranslationFragment {
         }
         voiceTranslationServiceCommunicator = null;
 
+    }
+
+    @Override
+    protected int getVoiceServicePermissionMode() {
+        return VoiceTranslationActivity.CONVERSATION_FRAGMENT;
     }
 
     @Override

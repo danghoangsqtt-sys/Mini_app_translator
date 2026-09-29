@@ -75,6 +75,18 @@ public class ServiceConnectionHandleTest {
         assertEquals(0, probe.failures);
     }
 
+    @Test public void readyMarkerDistinguishesBootstrapCancellationFromBackgroundMode() {
+        Probe probe = new Probe();
+        ServiceConnectionHandle handle = handle(probe);
+
+        assertFalse(handle.markServiceReady());
+        assertTrue(handle.markServiceStarted());
+        assertTrue(handle.markServiceReady());
+        assertTrue(handle.wasServiceReady());
+        handle.cancel();
+        assertTrue(handle.wasServiceReady());
+    }
+
     private static ServiceConnectionHandle handle(Probe probe) {
         ServiceCommunicatorListener response = new ServiceCommunicatorListener() {
             @Override public void onServiceCommunicator(ServiceCommunicator serviceCommunicator) { }

@@ -50,6 +50,7 @@ import nie.translator.rtranslatordevedition.tools.gui.LanguageListAdapter;
 import nie.translator.rtranslatordevedition.tools.services_communication.ServiceCommunicator;
 import nie.translator.rtranslatordevedition.tools.services_communication.ServiceCommunicatorListener;
 import nie.translator.rtranslatordevedition.voice_translation.VoiceTranslationFragment;
+import nie.translator.rtranslatordevedition.voice_translation.VoiceTranslationActivity;
 import nie.translator.rtranslatordevedition.voice_translation.VoiceTranslationService;
 
 
@@ -353,7 +354,13 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
         voiceTranslationServiceCommunicator = null;
     }
 
+    @Override
+    protected int getVoiceServicePermissionMode() {
+        return VoiceTranslationActivity.WALKIE_TALKIE_FRAGMENT;
+    }
+
     private void setFirstLanguage(CustomLocale language) {
+        if (!(voiceTranslationServiceCommunicator instanceof WalkieTalkieService.WalkieTalkieServiceCommunicator)) { return; }
         // new language setting in the WalkieTalkieService
         ((WalkieTalkieService.WalkieTalkieServiceCommunicator) voiceTranslationServiceCommunicator).changeFirstLanguage(language);
         // save firstLanguage selected
@@ -368,6 +375,7 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
     }
 
     private void setSecondLanguage(CustomLocale language) {
+        if (!(voiceTranslationServiceCommunicator instanceof WalkieTalkieService.WalkieTalkieServiceCommunicator)) { return; }
         // new language setting in the WalkieTalkieService
         ((WalkieTalkieService.WalkieTalkieServiceCommunicator) voiceTranslationServiceCommunicator).changeSecondLanguage(language);
         // save secondLanguage selected

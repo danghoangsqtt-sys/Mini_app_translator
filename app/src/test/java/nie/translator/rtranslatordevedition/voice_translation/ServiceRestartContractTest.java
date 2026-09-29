@@ -27,18 +27,23 @@ public class ServiceRestartContractTest {
     }
 
     @Test
-    public void walkieServiceDelegatesNullRestartBeforeReadingLanguages() throws Exception {
+    public void walkieServiceReadsLanguagesOnlyInsidePostPromotionHook() throws Exception {
+        String base = readFile("src/main/java/nie/translator/rtranslatordevedition/"
+                + "voice_translation/VoiceTranslationService.java");
         String source = readFile("src/main/java/nie/translator/rtranslatordevedition/"
                 + "voice_translation/_walkie_talkie_mode/_walkie_talkie/"
                 + "WalkieTalkieService.java");
 
-        int nullGuard = source.indexOf("if (intent == null)");
-        int parent = source.indexOf("return super.onStartCommand(null, flags, startId);", nullGuard);
-        int languageRead = source.indexOf("intent.getSerializableExtra", nullGuard);
+        int nullGuard = base.indexOf("if (intent == null)");
+        int promotion = base.indexOf("promoteToForeground()", nullGuard);
+        int initialization = base.indexOf("initializeAfterPromotion(intent)", promotion);
+        int hook = source.indexOf("protected void initializeAfterPromotion(Intent intent)");
+        int languageRead = source.indexOf("applyStartLanguages(intent)", hook);
 
         assertTrue(nullGuard >= 0);
-        assertTrue(parent > nullGuard);
-        assertTrue(languageRead > parent);
+        assertTrue(promotion > nullGuard && initialization > promotion);
+        assertTrue(hook >= 0 && languageRead > hook);
+        assertFalse(source.contains("public int onStartCommand"));
     }
 
     @Test
@@ -57,7 +62,7 @@ public class ServiceRestartContractTest {
 
         int onStart = source.indexOf("public int onStartCommand");
         int notificationRead = source.indexOf("intent.getParcelableExtra", onStart);
-        int promotion = source.indexOf("if (!promoteToForeground())", notificationRead);
+        int promotion = source.indexOf("if (!promoteToForeground()", notificationRead);
         int nonSticky = source.indexOf("return START_NOT_STICKY;", promotion);
         int onRebind = source.indexOf("public void onRebind");
         int rebindEnd = source.indexOf("}", onRebind);
@@ -67,6 +72,8 @@ public class ServiceRestartContractTest {
         assertFalse(source.substring(onRebind, rebindEnd).contains("stopForeground"));
         assertTrue(source.contains("startForeground(11, notification, getForegroundServiceTypes())"));
         assertTrue(source.contains("requiresBluetoothConnectForForeground()"));
+        assertTrue(source.indexOf("initializeBaseResources()", promotion) > promotion);
+        assertTrue(source.indexOf("initializeAfterPromotion(intent)", promotion) > promotion);
     }
 
     @Test

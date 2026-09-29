@@ -37,18 +37,21 @@ public class WalkieTalkieService extends VoiceTranslationService {
     private CustomLocale secondLanguage;
     private boolean sourceIsFirst = true;
     private WalkieTalkieOnDeviceController controller;
+    private volatile boolean closed = true;
     private final BindingAttemptTracker firstLanguageBindingAttempts = new BindingAttemptTracker();
     private final BindingAttemptTracker secondLanguageBindingAttempts = new BindingAttemptTracker();
     private final ServiceConnection firstLanguageConnection = new DormantConnection();
     private final ServiceConnection secondLanguageConnection = new DormantConnection();
 
-    @Override public void onCreate() {
-        super.onCreate();
+    @Override protected void initializeAfterPromotion(Intent intent) {
+        closed = false;
         global = (Global) getApplication();
         sourceIsFirst = getSharedPreferences("walkie_direction", MODE_PRIVATE).getBoolean("sourceIsFirst", true);
         createController();
+        applyStartLanguages(intent);
         clientHandler = new Handler(new Handler.Callback() {
             @Override public boolean handleMessage(android.os.Message message) {
+                if (closed) { return true; }
                 int command = message.getData().getInt("command", -1);
                 if (!WalkieTalkieService.super.executeCommand(command, message.getData())) {
                     switch (command) {
@@ -59,13 +62,14 @@ public class WalkieTalkieService extends VoiceTranslationService {
                             if (sourceIsFirst != requestedDirection) {
                                 sourceIsFirst = requestedDirection;
                                 getSharedPreferences("walkie_direction", MODE_PRIVATE).edit().putBoolean("sourceIsFirst", sourceIsFirst).apply();
-                                controller.setSourceIsFirst(sourceIsFirst); finishOnDeviceTurn();
+                                if (controller != null) { controller.setSourceIsFirst(sourceIsFirst); }
+                                finishOnDeviceTurn();
                             }
                             break;
                         case GET_FIRST_LANGUAGE: notifyLanguage(ON_FIRST_LANGUAGE, firstLanguage); break;
                         case GET_SECOND_LANGUAGE: notifyLanguage(ON_SECOND_LANGUAGE, secondLanguage); break;
                         case GET_SOURCE_DIRECTION: Bundle state = new Bundle(); state.putInt("callback", ON_SOURCE_DIRECTION); state.putBoolean("sourceIsFirst", sourceIsFirst); notifyToClient(state); break;
-                        case RECEIVE_TEXT: String text = message.getData().getString("text"); if (text != null && !text.isEmpty()) { controller.translateTyped(text); } break;
+                        case RECEIVE_TEXT: String text = message.getData().getString("text"); if (text != null && !text.isEmpty() && controller != null) { controller.translateTyped(text); } break;
                         default: break;
                     }
                 }
@@ -74,12 +78,12 @@ public class WalkieTalkieService extends VoiceTranslationService {
         });
     }
 
-    @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null) {
-            return super.onStartCommand(null, flags, startId);
-        }
+    @Override protected void onReadyStartCommand(Intent intent) {
+        applyStartLanguages(intent);
+    }
+
+    private void applyStartLanguages(Intent intent) {
         applyLanguages((CustomLocale) intent.getSerializableExtra("firstLanguage"), (CustomLocale) intent.getSerializableExtra("secondLanguage"));
-        return super.onStartCommand(intent, flags, startId);
     }
 
     private void createController() {
@@ -90,11 +94,12 @@ public class WalkieTalkieService extends VoiceTranslationService {
         TextTranslationEngine translation = factory.createTextTranslationEngine();
         controller = new WalkieTalkieOnDeviceController(speech, translation, new EngineTurnCoordinator(speech, translation, null), new WalkieTalkieOnDeviceController.Listener() {
             @Override public void onTranslated(String text, CustomLocale language, boolean sourceFirst) {
+                if (closed) { return; }
                 speak(text, language); GuiMessage message = new GuiMessage(new Message(WalkieTalkieService.this, text), sourceFirst, true); notifyMessage(message); addMessage(message);
             }
             @Override public void onError(nie.translator.rtranslatordevedition.voice_translation.engines.EngineError error,
-                                          nie.translator.rtranslatordevedition.voice_translation.engines.EngineServiceErrorMapper.OperationKind kind) { notifyEngineError(error, kind); }
-            @Override public void onTurnEnded() { finishOnDeviceTurn(); }
+                                          nie.translator.rtranslatordevedition.voice_translation.engines.EngineServiceErrorMapper.OperationKind kind) { if (!closed) { notifyEngineError(error, kind); } }
+            @Override public void onTurnEnded() { if (!closed) { finishOnDeviceTurn(); } }
         });
     }
     private void applyLanguages(CustomLocale first, CustomLocale second) {
@@ -104,13 +109,18 @@ public class WalkieTalkieService extends VoiceTranslationService {
     }
     private static boolean sameLocale(CustomLocale first, CustomLocale second) { return first == second || (first != null && first.equals(second)); }
     private void notifyLanguage(int callback, CustomLocale language) { Bundle data = new Bundle(); data.putInt("callback", callback); data.putSerializable("language", language); notifyToClient(data); }
-    @Override protected void startOnDeviceTurn() { notifyVoiceStart(); controller.startTurn(); }
+    @Override protected void startOnDeviceTurn() { if (controller != null) { notifyVoiceStart(); controller.startTurn(); } }
     @Override protected void cancelOnDeviceTurn() { if (controller != null) { controller.stopTurn(); } }
-    @Override public void onDestroy() {
-        if (controller != null) { controller.close(); controller = null; }
+    @Override protected void cleanupAfterPromotion() {
+        if (closed) { return; }
+        closed = true;
+        if (controller != null) {
+            try { controller.close(); } catch (RuntimeException ignored) { }
+            controller = null;
+        }
         stopFirstLanguageCommunication(); stopSecondLanguageCommunication();
         releaseBindings(firstLanguageBindingAttempts, firstLanguageConnection); releaseBindings(secondLanguageBindingAttempts, secondLanguageConnection);
-        super.onDestroy();
+        clientHandler = null;
     }
 
     // Retained dormant lifecycle seams keep legacy bindings isolated until Task 9.6 opt-in.
