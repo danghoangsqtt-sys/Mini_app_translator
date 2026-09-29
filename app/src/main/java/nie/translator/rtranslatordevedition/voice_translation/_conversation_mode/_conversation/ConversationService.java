@@ -138,6 +138,15 @@ public class ConversationService extends VoiceTranslationService {
             }
         });
         communicationCallback = new ConversationBluetoothCommunicator.Callback() {
+            @Override public void onOutboundRejected(
+                    com.bluetooth.communicator.BluetoothCommunicator.OutboundQueue queue,
+                    com.bluetooth.communicator.BluetoothCommunicator.OutboundRejectReason reason) {
+                if (!closed) {
+                    notifyRecoverableEngineError(
+                            nie.translator.rtranslatordevedition.tools.ErrorCodes.ON_DEVICE_BUSY);
+                }
+            }
+
             @Override
             public void onMessageReceived(final Message message) {
                 if (closed) { return; }

@@ -270,7 +270,8 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
                 voiceTranslationServiceCommunicator;
         attributesRequest = communicator.getAttributes(new VoiceTranslationService.AttributesListener() {
             @Override
-            public void onSuccess(ArrayList<GuiMessage> messages, long revision, boolean isMicMute,
+            public void onSuccess(ArrayList<GuiMessage> messages, long revision,
+                                  boolean messagesTruncated, boolean isMicMute,
                                   boolean isAudioMute, final boolean isEditTextOpen,
                                   boolean isBluetoothHeadsetConnected) {
                 if (!isCurrentVoiceConnection(generation)

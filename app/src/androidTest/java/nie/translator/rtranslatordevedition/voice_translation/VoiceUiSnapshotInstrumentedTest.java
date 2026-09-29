@@ -48,7 +48,8 @@ public class VoiceUiSnapshotInstrumentedTest {
                 VoiceTranslationService.AttributesListener listener =
                         new VoiceTranslationService.AttributesListener() {
                             @Override public void onSuccess(ArrayList<GuiMessage> messages,
-                                    long revision, boolean micMute, boolean audioMute,
+                                    long revision, boolean messagesTruncated,
+                                    boolean micMute, boolean audioMute,
                                     boolean editOpen, boolean headset) {
                                 delivered.incrementAndGet();
                             }

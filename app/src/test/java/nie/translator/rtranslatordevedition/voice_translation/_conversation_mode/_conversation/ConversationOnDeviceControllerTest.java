@@ -2,6 +2,7 @@ package nie.translator.rtranslatordevedition.voice_translation._conversation_mod
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertFalse;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -54,6 +55,45 @@ public class ConversationOnDeviceControllerTest {
         controller.onIncoming("badx", english); speech.finalResult("once", english); speech.finalResult("duplicate", english);
         assertEquals(1, Collections.frequency(events.events, "out:once")); assertTrue(!events.events.contains("out:duplicate"));
         translation.success(1, "two", english); assertTrue(events.events.contains("in:two"));
+    }
+
+    @Test public void stalledTranslationRejectsNewestWithoutChangingAcceptedFifo() {
+        FakeSpeech speech = new FakeSpeech(); FakeTranslation translation = new FakeTranslation(); Events events = new Events();
+        ConversationOnDeviceController controller = controller(speech, translation, events);
+        CustomLocale english = new CustomLocale("en", "US");
+        for (int index = 0; index < 10_000; index++) {
+            controller.onIncoming("item" + index + "it-IT5", english);
+        }
+        assertEquals(16, controller.pendingIncomingCount());
+        assertTrue(controller.pendingIncomingBytes() <= 256L * 1024L);
+        assertEquals(1, Collections.frequency(events.events, "error:TRANSLATION"));
+        for (int index = 0; index < 16; index++) {
+            translation.success(index, "translated" + index, english);
+            assertTrue(events.events.contains("in:translated" + index));
+        }
+        assertEquals(0, controller.pendingIncomingCount());
+        assertEquals(0L, controller.pendingIncomingBytes());
+        assertEquals(16, translation.callbacks.size());
+        controller.close();
+        controller.onIncoming("lateit-IT5", english);
+        assertEquals(0, controller.pendingIncomingCount());
+    }
+
+    @Test public void utf8BytesRatherThanCharactersEnforceIncomingBudget() {
+        FakeTranslation translation = new FakeTranslation(); Events events = new Events();
+        ConversationOnDeviceController controller = controller(new FakeSpeech(), translation, events);
+        CustomLocale english = new CustomLocale("en", "US");
+        char[] chars = new char[40_000];
+        java.util.Arrays.fill(chars, '\u20ac');
+        String payload = new String(chars) + "it-IT5";
+        controller.onIncoming(payload, english);
+        controller.onIncoming(payload, english);
+        controller.onIncoming(payload, english);
+        assertEquals(2, controller.pendingIncomingCount());
+        assertTrue(controller.pendingIncomingBytes() <= 256L * 1024L);
+        assertFalse(events.events.isEmpty());
+        controller.close();
+        assertEquals(0L, controller.pendingIncomingBytes());
     }
 
     private static ConversationOnDeviceController controller(FakeSpeech speech, FakeTranslation translation, Events events) {

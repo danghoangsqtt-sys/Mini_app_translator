@@ -72,6 +72,15 @@ public class ConversationBluetoothCommunicator {
         bluetoothCommunicator = new BluetoothCommunicator(global, name, strategy);
         global.getRecentPeersDataManager().addFailureListener(persistenceFailureListener);
         BluetoothCommunicator.Callback bluetoothCommunicatorCallback = new BluetoothCommunicator.Callback() {
+            @Override public void onOutboundRejected(BluetoothCommunicator.OutboundQueue queue,
+                    BluetoothCommunicator.OutboundRejectReason reason) {
+                if (!destroyed) {
+                    for (int index = 0; index < clientCallbacks.size(); index++) {
+                        clientCallbacks.get(index).onOutboundRejected(queue, reason);
+                    }
+                }
+            }
+
             @Override
             public void onAdvertiseStarted() {
                 if (bluetoothCommunicator.isDiscovering()) {
@@ -530,6 +539,10 @@ public class ConversationBluetoothCommunicator {
     }
 
     public static abstract class Callback {
+        public void onOutboundRejected(BluetoothCommunicator.OutboundQueue queue,
+                                       BluetoothCommunicator.OutboundRejectReason reason) {
+        }
+
         public void onSearchStarted() {
         }
 

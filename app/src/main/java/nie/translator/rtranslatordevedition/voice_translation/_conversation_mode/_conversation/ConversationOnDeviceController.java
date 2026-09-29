@@ -1,8 +1,8 @@
 package nie.translator.rtranslatordevedition.voice_translation._conversation_mode._conversation;
 
-import java.util.ArrayDeque;
-import java.util.Queue;
+import java.nio.charset.StandardCharsets;
 import nie.translator.rtranslatordevedition.tools.CustomLocale;
+import nie.translator.rtranslatordevedition.tools.collections.BoundedByteQueue;
 import nie.translator.rtranslatordevedition.voice_translation.engines.EngineError;
 import nie.translator.rtranslatordevedition.voice_translation.engines.EngineOperation;
 import nie.translator.rtranslatordevedition.voice_translation.engines.EngineServiceErrorMapper.OperationKind;
@@ -12,6 +12,8 @@ import nie.translator.rtranslatordevedition.voice_translation.engines.TextTransl
 
 /** Conversation has independent recognition and incoming-translation lanes. */
 public final class ConversationOnDeviceController {
+    static final int MAX_INCOMING_COUNT = 16;
+    static final long MAX_INCOMING_BYTES = 256L * 1024L;
     public interface Listener {
         void onPartial(String text);
         void onOutboundFinal(String text, CustomLocale language);
@@ -24,9 +26,11 @@ public final class ConversationOnDeviceController {
     private final TextTranslationEngine translation;
     private final EngineTurnCoordinator recognitionTurns;
     private final Listener listener;
-    private final Queue<Incoming> incoming = new ArrayDeque<>();
+    private final BoundedByteQueue<Incoming> incoming =
+            new BoundedByteQueue<>(MAX_INCOMING_COUNT, MAX_INCOMING_BYTES);
     private boolean closed;
     private boolean translating;
+    private boolean busyReported;
     private long recognitionGeneration = -1L;
     private boolean recognitionTerminal;
     private long incomingGeneration;
@@ -68,18 +72,29 @@ public final class ConversationOnDeviceController {
             if (isOpen()) { listener.onError(new EngineError(EngineError.Category.UNSUPPORTED, new int[0], 0L, "Malformed conversation payload"), OperationKind.TRANSLATION); }
             return;
         }
+        boolean accepted;
+        boolean reportBusy = false;
+        long bytes = decoded.getText().getBytes(StandardCharsets.UTF_8).length;
         synchronized (lock) {
             if (closed) { return; }
-            incoming.add(new Incoming(decoded, localLanguage));
+            accepted = incoming.offer(new Incoming(decoded, localLanguage), bytes);
+            if (!accepted && !busyReported) {
+                busyReported = true;
+                reportBusy = true;
+            }
         }
-        processNext();
+        if (reportBusy) {
+            listener.onError(new EngineError(EngineError.Category.BUSY, new int[0], 0L,
+                    "Incoming translation queue is busy"), OperationKind.TRANSLATION);
+        }
+        if (accepted) { processNext(); }
     }
 
     public void close() {
         EngineOperation operation;
         synchronized (lock) {
             if (closed) { return; }
-            closed = true; incomingGeneration++; incoming.clear(); translating = false;
+            closed = true; incomingGeneration++; incoming.close(); translating = false;
             operation = activeIncoming; activeIncoming = null;
         }
         if (operation != null) { operation.cancel(); }
@@ -103,8 +118,8 @@ public final class ConversationOnDeviceController {
     private void processNext() {
         final Incoming work; final long generation;
         synchronized (lock) {
-            if (closed || translating || incoming.isEmpty()) { return; }
-            translating = true; work = incoming.remove(); generation = ++incomingGeneration;
+            if (closed || translating || incoming.peek() == null) { return; }
+            translating = true; work = incoming.peek(); generation = ++incomingGeneration;
         }
         if (work.payload.getLanguage().equalsLanguage(work.localLanguage)) {
             if (isIncomingCurrent(generation)) { listener.onIncomingText(work.payload.getText(), work.localLanguage); }
@@ -137,10 +152,15 @@ public final class ConversationOnDeviceController {
     private void completeIncoming(long generation) {
         synchronized (lock) {
             if (closed || incomingGeneration != generation) { return; }
+            incoming.poll();
+            busyReported = false;
             translating = false; activeIncoming = null;
         }
         processNext();
     }
+
+    int pendingIncomingCount() { return incoming.size(); }
+    long pendingIncomingBytes() { return incoming.retainedBytes(); }
 
     private static final class Incoming {
         private final ConversationPayloadCodec.Payload payload; private final CustomLocale localLanguage;

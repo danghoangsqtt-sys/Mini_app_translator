@@ -57,7 +57,6 @@ public abstract class VoiceTranslationService extends GeneralService {
     static final String EXTRA_TEST_FAIL_INITIALIZATION =
             "vp.test.voiceInitializationFailure";
     private static final int MAX_PENDING_CLIENT_MESSAGES = 32;
-    private static final int MAX_ATTRIBUTE_MESSAGES = 200;
     private static volatile int lastObservedForegroundServiceTypes;
     private static volatile boolean lastObservedServiceReady;
     // commands
@@ -97,7 +96,7 @@ public abstract class VoiceTranslationService extends GeneralService {
     private SpeechOutputEngine speechOutput;
 
     // variables
-    private ArrayList<GuiMessage> messages = new ArrayList<>(); // messages exchanged since the beginning of the service
+    private final VoiceMessageHistory messageHistory = new VoiceMessageHistory();
     private final Object messageLock = new Object();
     private long messageRevision;
     // A mode starts idle. Only START_MIC is allowed to arm a bounded capture turn.
@@ -438,6 +437,7 @@ public abstract class VoiceTranslationService extends GeneralService {
         if (handler != null) { handler.removeCallbacksAndMessages(null); }
         bootstrapHandler = null;
         synchronized (mLock) { pendingClientMessages.clear(); }
+        synchronized (messageLock) { messageHistory.clear(); }
         try {
             stopVoiceRecorder();
         } catch (RuntimeException ignored) {
@@ -609,16 +609,14 @@ public abstract class VoiceTranslationService extends GeneralService {
                     Bundle bundle = new Bundle();
                     bundle.putInt("callback", ON_ATTRIBUTES);
                     bundle.putInt("requestId", data.getInt("requestId"));
-                    synchronized (messageLock) {
-                        int first = Math.max(0, messages.size() - MAX_ATTRIBUTE_MESSAGES);
-                        bundle.putParcelableArrayList("messages", new ArrayList<>(
-                                messages.subList(first, messages.size())));
-                        bundle.putLong("messageRevision", messageRevision);
-                    }
                     bundle.putBoolean("isMicMute", isMicMute);
                     bundle.putBoolean("isAudioMute", isAudioMute);
                     bundle.putBoolean("isEditTextOpen", isEditTextOpen);
                     bundle.putBoolean("isBluetoothHeadsetConnected", isBluetoothHeadsetConnected());
+                    synchronized (messageLock) {
+                        bundle.putLong("messageRevision", messageRevision);
+                        messageHistory.writeSnapshotTo(bundle);
+                    }
                     super.notifyToClient(bundle);
                     return true;
             }
@@ -633,7 +631,7 @@ public abstract class VoiceTranslationService extends GeneralService {
         }
         synchronized (messageLock) {
             if (message.isFinal()) {
-                messages.add(message);
+                messageHistory.retain(message);
             }
             long revision = ++messageRevision;
             Bundle bundle = new Bundle();
@@ -684,11 +682,12 @@ public abstract class VoiceTranslationService extends GeneralService {
                         }
                         ArrayList<GuiMessage> messages = data.getParcelableArrayList("messages");
                         long revision = data.getLong("messageRevision");
+                        boolean messagesTruncated = data.getBoolean("messagesTruncated");
                         boolean isMicMute = data.getBoolean("isMicMute");
                         boolean isAudioMute = data.getBoolean("isAudioMute");
                         boolean isEditTextOpen = data.getBoolean("isEditTextOpen");
                         boolean isBluetoothHeadsetConnected = data.getBoolean("isBluetoothHeadsetConnected");
-                        listener.onSuccess(messages, revision, isMicMute, isAudioMute,
+                        listener.onSuccess(messages, revision, messagesTruncated, isMicMute, isAudioMute,
                                 isEditTextOpen, isBluetoothHeadsetConnected);
                         return true;
                     }
@@ -844,7 +843,8 @@ public abstract class VoiceTranslationService extends GeneralService {
     }
 
     public interface AttributesListener {
-        void onSuccess(ArrayList<GuiMessage> messages, long revision, boolean isMicMute,
+        void onSuccess(ArrayList<GuiMessage> messages, long revision, boolean messagesTruncated,
+                       boolean isMicMute,
                        boolean isAudioMute, boolean isEditTextOpen,
                        boolean isBluetoothHeadsetConnected);
     }

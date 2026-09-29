@@ -1,6 +1,6 @@
 # Task 9.16 — Bounded session queues and Binder-safe history
 
-**Status**: planned
+**Status**: in_progress — local automated gate passed; PM review and remote Git persistence pending
 **Request**: `BUG-035`
 **Depends on**: Task 9.15
 
@@ -13,11 +13,27 @@ Bound every release-reachable voice/Bluetooth session queue by count and retaine
 - `app/src/main/AndroidManifest.xml` only to remove `android:largeHeap` if the bounded implementation passes without it
 - `app/src/main/java/com/bluetooth/communicator/BluetoothCommunicator.java`
 - `app/src/main/java/com/bluetooth/communicator/Message.java`
+- `app/src/main/java/com/bluetooth/communicator/OutboundMessageQueue.java` (new)
 - `app/src/main/java/nie/translator/rtranslatordevedition/voice_translation/VoiceTranslationService.java`
+- `app/src/main/java/nie/translator/rtranslatordevedition/voice_translation/VoiceTranslationFragment.java`
+- `app/src/main/java/nie/translator/rtranslatordevedition/voice_translation/_conversation_mode/_conversation/ConversationService.java`
 - `app/src/main/java/nie/translator/rtranslatordevedition/voice_translation/_conversation_mode/_conversation/ConversationOnDeviceController.java`
 - `app/src/main/java/nie/translator/rtranslatordevedition/voice_translation/_conversation_mode/communication/ConversationBluetoothCommunicator.java`
-- New reusable bounded queue/byte-budget helper in the owning packages
-- Focused stress tests under `app/src/test/` and `app/src/androidTest/`
+- `app/src/main/java/nie/translator/rtranslatordevedition/tools/collections/BoundedByteQueue.java` (new)
+- `app/src/main/java/nie/translator/rtranslatordevedition/voice_translation/VoiceMessageHistory.java` (new)
+- `app/src/test/java/nie/translator/rtranslatordevedition/tools/collections/BoundedByteQueueTest.java` (new)
+- `app/src/test/java/com/bluetooth/communicator/OutboundMessageQueueTest.java` (new)
+- `app/src/test/java/nie/translator/rtranslatordevedition/voice_translation/_conversation_mode/_conversation/ConversationOnDeviceControllerTest.java`
+- `app/src/androidTest/java/nie/translator/rtranslatordevedition/voice_translation/VoiceMessageHistoryInstrumentedTest.java` (new)
+- `app/src/androidTest/java/nie/translator/rtranslatordevedition/voice_translation/VoiceUiSnapshotInstrumentedTest.java`
+
+## File-Level Plan
+
+- `BoundedByteQueue.java`: own count/byte admission, FIFO removal, exact release, close/reset, and overflow-safe arithmetic for both incoming and outbound work.
+- `ConversationOnDeviceController.java` and its JVM test: bound accepted translation work to 16 entries/256 KiB, reject newest on overload with a coalesced BUSY result, and preserve accepted FIFO and generation cleanup.
+- `Message.java`, `OutboundMessageQueue.java`, `BluetoothCommunicator.java`, `ConversationBluetoothCommunicator.java`, and `ConversationService.java`: copy outbound bytes at admission; bound text/control and data to their locked budgets before posting to the main thread; expose a coalesced sanitized rejection callback and reserve room for control traffic without changing wire framing.
+- `VoiceMessageHistory.java`, `VoiceTranslationService.java`, `VoiceTranslationFragment.java`, and the Android tests: retain at most 200 final messages/256 KiB; measure complete attributes Bundles with `Parcel` and return newest entries under 128 KiB with truncation metadata.
+- `AndroidManifest.xml`: remove `largeHeap` only after the clean build, stress, and runtime gates pass.
 
 ## Locked initial budgets
 
@@ -38,11 +54,18 @@ Bound every release-reachable voice/Bluetooth session queue by count and retaine
 
 ## Acceptance criteria
 
-- [ ] All four queues/histories remain within both count and byte budgets under stalled or hostile input.
-- [ ] Overflow is recoverable, sanitized, observable, and cannot corrupt accepted FIFO work or Bluetooth framing.
-- [ ] Every attributes reply is measured at or below 128 KiB and reports truncation without `TransactionTooLargeException`.
-- [ ] Disconnect/close releases retained bytes and rejects new work; no late callback underflows counters or restarts a queue.
-- [ ] Stress tests and normal Conversation/Walkie behavior pass without relying on a larger heap for queue safety.
+- [x] All four queues/histories remain within both count and byte budgets under stalled or hostile input.
+- [x] Overflow is recoverable, sanitized, observable, and preserves accepted FIFO work and Bluetooth framing.
+- [x] Every attributes reply is measured at or below 128 KiB and reports truncation; repeated parcel restores passed on API 36.
+- [x] Disconnect/close releases retained bytes and rejects new work; generation and head checks suppress late callbacks.
+- [x] Stress tests and normal Conversation/Walkie behavior pass without a larger heap.
+
+## Local implementation evidence — 2026-09-30
+
+- 225/225 JVM tests passed, including 10,000-offer translation, outbound text/data, and overflow/close stress. The API 36 emulator passed 35/35 instrumentation tests, including 10,000-final history retention and 20 repeated measured parcel restores.
+- Clean `testDebugUnitTest lintDebug assembleDebug assembleRelease verifyReleasePrivacy` passed. Lint: 0 errors/121 warnings. A final callback-order/queue-label adjustment passed focused `testDebugUnitTest assembleDebug`; resulting debug APK: 79,440,385 bytes, SHA-256 `A800BFDEB8BDE5EC22F965A34D31C86F7BEBE6548DDF01269F288A8E7160B6C9`. `git diff --check` passed.
+- Bluetooth rejects new outbound work while disconnected or reconnecting, preserves the in-flight channel callback across reconnect, and invalidates late callbacks after teardown. The existing public send methods and wire frames are unchanged. `android:largeHeap` was removed after the bounded implementation passed.
+- Task 9.17 must still verify fresh/upgrade service lifecycles. Task 9.16 remains `in_progress` because this local result has not passed the PM/Git persistence gate; no physical-device or release PASS is claimed.
 
 ## Verification
 

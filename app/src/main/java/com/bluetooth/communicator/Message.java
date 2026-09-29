@@ -27,6 +27,7 @@ import com.bluetooth.communicator.tools.BluetoothTools;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 
 /**
  * Message is used to send and receive messages using BluetoothCommunicator, in practice this class is a container for the messages that will be sent and received.
@@ -242,6 +243,19 @@ public class Message implements Parcelable, Cloneable {
         return this.data;
     }
 
+    int dataLength() {
+        return data == null ? -1 : data.length;
+    }
+
+    /** Freeze mutable bytes and peer references before an asynchronous queue retains them. */
+    public Message copyForQueue() {
+        Message copy = new Message(context, Arrays.copyOf(data, data.length));
+        copy.header = header;
+        copy.sender = sender == null ? null : (Peer) sender.clone();
+        copy.receiver = receiver == null ? null : (Peer) receiver.clone();
+        return copy;
+    }
+
     /**
      * Sets the data of the message
      *
@@ -298,7 +312,7 @@ public class Message implements Parcelable, Cloneable {
     private Message(Parcel in) {
         sender = in.readParcelable(Peer.class.getClassLoader());
         header = in.readString();
-        in.readByteArray(this.data);
+        data = in.createByteArray();
     }
 
     @Override

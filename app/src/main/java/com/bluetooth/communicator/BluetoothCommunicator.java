@@ -40,7 +40,6 @@ import androidx.annotation.Nullable;
 
 import com.bluetooth.communicator.tools.BluetoothTools;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -258,13 +257,18 @@ public class BluetoothCommunicator {
     private boolean turningOffBluetooth = false;
     private boolean restartingBluetooth = false;
     private boolean initializingConnection = false;
-    private boolean destroying = false;
+    private volatile boolean destroying = false;
     private int strategy;
     private int originalBluetoothState = -1;
     private String uniqueName;
     private String originalName;
-    private ArrayDeque<Message> pendingMessages = new ArrayDeque<>();
-    private ArrayDeque<Message> pendingData = new ArrayDeque<>();
+    private final OutboundMessageQueue pendingMessages = OutboundMessageQueue.text();
+    private final OutboundMessageQueue pendingData = OutboundMessageQueue.data();
+    private volatile long outboundGeneration;
+    private volatile boolean outboundPaused = true;
+    private boolean sendingMessage;
+    private boolean sendingData;
+    private boolean rejectionPosted;
     // objects
     private Context context;
     @Nullable
@@ -280,6 +284,7 @@ public class BluetoothCommunicator {
     private DestroyCallback destroyCallback;
     private final Object messagesLock = new Object();
     private final Object dataLock = new Object();
+    private final Object rejectionLock = new Object();
     private final Object bluetoothLock = new Object();
     private BroadcastReceiver broadcastReceiver;
 
@@ -312,8 +317,7 @@ public class BluetoothCommunicator {
                                 if (bluetoothAdapter != null) {
                                     if (destroying) {
                                         // release all the resources and restore the bluetooth status
-                                        pendingMessages = new ArrayDeque<>();
-                                        pendingData = new ArrayDeque<>();
+                                        resetOutboundQueues(true);
                                         context.unregisterReceiver(broadcastReceiver);
                                         stopAdvertising(true);
                                         stopDiscovery(true);
@@ -463,7 +467,9 @@ public class BluetoothCommunicator {
                 @Override
                 public void onConnectionSuccess(Peer peer, int source) {
                     super.onConnectionSuccess(peer, source);
+                    outboundPaused = false;
                     notifyConnectionSuccess(peer, source);
+                    mainHandler.post(() -> { dispatchNextMessage(); dispatchNextData(); });
                 }
 
                 @Override
@@ -471,6 +477,7 @@ public class BluetoothCommunicator {
                     super.onConnectionLost(peer);
                     synchronized (BluetoothCommunicator.this) {
                         if (connectionServer != null && connectionClient != null) {
+                            pauseOutboundForReconnect();
                             if (connectionServer.getReconnectingPeers().size() > 0 && !advertising) {
                                 executeStartAdvertising();
                             }
@@ -504,7 +511,9 @@ public class BluetoothCommunicator {
                             if (connectionClient.getReconnectingPeers().size() == 0 && !discovering) {
                                 executeStopDiscovery();
                             }
+                            outboundPaused = false;
                             notifyConnectionResumed(peer);
+                            mainHandler.post(() -> { dispatchNextMessage(); dispatchNextData(); });
                         }
                     }
                 }
@@ -545,8 +554,7 @@ public class BluetoothCommunicator {
                         }
                         if (peersLeft == 0) {
                             // reset the queued messages to be sent
-                            pendingMessages = new ArrayDeque<>();
-                            pendingData= new ArrayDeque<>();
+                            resetOutboundQueues(false);
                         }
                         notifyDisconnection(peer, peersLeft);
                     }
@@ -872,38 +880,104 @@ public class BluetoothCommunicator {
      *
      * @param message message to be sent
      */
-    public void sendMessage(final Message message) {
+    public enum OutboundQueue { TEXT, CONTROL, DATA, ALL }
+    public enum OutboundRejectReason { FULL, TOO_LARGE, INVALID, CLOSED, DISCONNECTED }
+
+    private void notifyOutboundRejected(final OutboundQueue queue,
+                                        final OutboundRejectReason reason) {
+        synchronized (rejectionLock) {
+            if (rejectionPosted) { return; }
+            rejectionPosted = true;
+        }
         mainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                synchronized (messagesLock) {
-                    pendingMessages.addLast(message);
-                    if (pendingMessages.size() == 1) {  // if it is true then we are not writing any messages
-                        sendMessage();
-                    }
+            @Override public void run() {
+                synchronized (rejectionLock) { rejectionPosted = false; }
+                for (int index = 0; index < clientCallbacks.size(); index++) {
+                    clientCallbacks.get(index).onOutboundRejected(queue, reason);
                 }
             }
         });
     }
 
-    private void sendMessage() {
-        if (connectionClient != null && connectionServer != null) {
-            final Message message = pendingMessages.peekFirst();
-            if (message != null) {
-                connectionClient.sendMessage(message, new Channel.MessageCallback() {
-                    @Override
-                    public void onMessageSent() {
-                        connectionServer.sendMessage(message, new Channel.MessageCallback() {
-                            @Override
-                            public void onMessageSent() {   // means that we have sent the message to all the client and server channels
-                                pendingMessages.pollFirst();  // remove the newly sent ConversationMessage
-                                sendMessage();  // send any other messages
-                            }
-                        });
+    private void resetOutboundQueues(boolean close) {
+        boolean hadPending;
+        synchronized (messagesLock) {
+            synchronized (dataLock) {
+                hadPending = pendingMessages.size() > 0 || pendingData.size() > 0;
+                outboundGeneration++;
+                outboundPaused = true;
+                sendingMessage = false;
+                sendingData = false;
+                if (close) {
+                    pendingMessages.close();
+                    pendingData.close();
+                } else {
+                    pendingMessages.clear();
+                    pendingData.clear();
+                }
+            }
+        }
+        if (hadPending) {
+            notifyOutboundRejected(OutboundQueue.ALL, OutboundRejectReason.DISCONNECTED);
+        }
+    }
+
+    private void pauseOutboundForReconnect() {
+        // Keep the in-flight channel callback so it can finish after reconnection.
+        // A replacement dispatch could be ignored by Channel while that frame is pending.
+        outboundPaused = true;
+    }
+
+    public int getPendingTextCount() { return pendingMessages.size(); }
+    public long getPendingTextBytes() { return pendingMessages.retainedBytes(); }
+    public int getPendingDataCount() { return pendingData.size(); }
+    public long getPendingDataBytes() { return pendingData.retainedBytes(); }
+
+    public void sendMessage(final Message message) {
+        trySendMessage(message);
+    }
+
+    public boolean trySendMessage(Message message) {
+        boolean control = message != null && !"m".equals(message.getHeader());
+        OutboundMessageQueue.Admission admission;
+        synchronized (messagesLock) {
+            admission = destroying ? OutboundMessageQueue.Admission.CLOSED
+                    : outboundPaused ? OutboundMessageQueue.Admission.DISCONNECTED
+                    : pendingMessages.offer(message);
+        }
+        if (admission != OutboundMessageQueue.Admission.ACCEPTED) {
+            notifyOutboundRejected(control ? OutboundQueue.CONTROL : OutboundQueue.TEXT,
+                    rejectReason(admission));
+            return false;
+        }
+        mainHandler.post(this::dispatchNextMessage);
+        return true;
+    }
+
+    private void dispatchNextMessage() {
+        final Message message;
+        final long generation;
+        synchronized (messagesLock) {
+            if (sendingMessage || outboundPaused || connectionClient == null || connectionServer == null
+                    || (message = pendingMessages.peek()) == null) { return; }
+            sendingMessage = true;
+            generation = outboundGeneration;
+        }
+        connectionClient.sendMessage(message, new Channel.MessageCallback() {
+            @Override public void onMessageSent() {
+                if (generation != outboundGeneration || connectionServer == null) { return; }
+                connectionServer.sendMessage(message, new Channel.MessageCallback() {
+                    @Override public void onMessageSent() {
+                        synchronized (messagesLock) {
+                            if (generation != outboundGeneration || pendingMessages.peek() != message) { return; }
+                            pendingMessages.poll();
+                            sendingMessage = false;
+                        }
+                        dispatchNextMessage();
                     }
                 });
             }
-        }
+        });
     }
 
     /**
@@ -913,37 +987,58 @@ public class BluetoothCommunicator {
      * @param data message to be sent
      */
     public void sendData(final Message data) {
-        mainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                synchronized (dataLock) {
-                    pendingData.addLast(data);
-                    if (pendingData.size() == 1) {  // if it is true then we are not writing any messages
-                        sendData();
-                    }
-                }
-            }
-        });
+        trySendData(data);
     }
 
-    private void sendData() {
-        if (connectionClient != null && connectionServer != null) {
-            final Message data = pendingData.peekFirst();
-            if (data != null) {
-                connectionClient.sendData(data, new Channel.MessageCallback() {
-                    @Override
-                    public void onMessageSent() {
-                        connectionServer.sendData(data, new Channel.MessageCallback() {
-                            @Override
-                            public void onMessageSent() {   // means that we have sent the message to all the client and server channels
-                                pendingData.pollFirst();  // remove the newly sent ConversationMessage
-                                sendData();  // send any other messages
-                            }
-                        });
+    public boolean trySendData(Message data) {
+        OutboundMessageQueue.Admission admission;
+        synchronized (dataLock) {
+            admission = destroying ? OutboundMessageQueue.Admission.CLOSED
+                    : outboundPaused ? OutboundMessageQueue.Admission.DISCONNECTED
+                    : pendingData.offer(data);
+        }
+        if (admission != OutboundMessageQueue.Admission.ACCEPTED) {
+            notifyOutboundRejected(OutboundQueue.DATA, rejectReason(admission));
+            return false;
+        }
+        mainHandler.post(this::dispatchNextData);
+        return true;
+    }
+
+    private static OutboundRejectReason rejectReason(OutboundMessageQueue.Admission admission) {
+        switch (admission) {
+            case CLOSED: return OutboundRejectReason.CLOSED;
+            case DISCONNECTED: return OutboundRejectReason.DISCONNECTED;
+            case TOO_LARGE: return OutboundRejectReason.TOO_LARGE;
+            case INVALID: return OutboundRejectReason.INVALID;
+            default: return OutboundRejectReason.FULL;
+        }
+    }
+
+    private void dispatchNextData() {
+        final Message data;
+        final long generation;
+        synchronized (dataLock) {
+            if (sendingData || outboundPaused || connectionClient == null || connectionServer == null
+                    || (data = pendingData.peek()) == null) { return; }
+            sendingData = true;
+            generation = outboundGeneration;
+        }
+        connectionClient.sendData(data, new Channel.MessageCallback() {
+            @Override public void onMessageSent() {
+                if (generation != outboundGeneration || connectionServer == null) { return; }
+                connectionServer.sendData(data, new Channel.MessageCallback() {
+                    @Override public void onMessageSent() {
+                        synchronized (dataLock) {
+                            if (generation != outboundGeneration || pendingData.peek() != data) { return; }
+                            pendingData.poll();
+                            sendingData = false;
+                        }
+                        dispatchNextData();
                     }
                 });
             }
-        }
+        });
     }
 
     /**
@@ -1131,8 +1226,9 @@ public class BluetoothCommunicator {
      * @param callback
      */
     public void destroy(DestroyCallback callback) {
+        destroying = true;
+        resetOutboundQueues(true);
         if (bluetoothAdapter != null && connectionClient != null && connectionServer != null) {
-            destroying = true;
             destroyCallback = callback;
             connectionClient.destroy();
             connectionServer.destroy();
@@ -1320,6 +1416,10 @@ public class BluetoothCommunicator {
     }
 
     public static abstract class Callback extends BluetoothConnection.Callback {
+        /** Coalesced, content-free notification that outbound work was rejected or cleared. */
+        public void onOutboundRejected(OutboundQueue queue, OutboundRejectReason reason) {
+        }
+
         /**
          * Notify that advertise has started, if you want to do something after the start of advertising do it here, because
          * after startAdvertise there is no guarantee that advertise is really started (it is delayed)
