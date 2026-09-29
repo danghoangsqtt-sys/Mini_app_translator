@@ -43,24 +43,6 @@ public class ConversationMainFragment extends VoiceTranslationFragment {
     }
 
     @Override
-    public void onCreate(@Nullable Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        voiceTranslationServiceCallback = new VoiceTranslationServiceCallback() {
-            @Override
-            public void onBluetoothHeadsetConnected() {
-                super.onBluetoothHeadsetConnected();
-                micInput.setText(getResources().getString(R.string.btHeadset));
-            }
-
-            @Override
-            public void onBluetoothHeadsetDisconnected() {
-                super.onBluetoothHeadsetDisconnected();
-                micInput.setText(getResources().getString(R.string.mic));
-            }
-        };
-    }
-
-    @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         // Inflate the layout for this fragment
         return inflater.inflate(R.layout.fragment_voice_translation, container, false);
@@ -112,6 +94,20 @@ public class ConversationMainFragment extends VoiceTranslationFragment {
         if (!prepareVoiceServiceConnection()) {
             return;
         }
+        final long generation = beginVoiceConnectionGeneration();
+        voiceTranslationServiceCallback = new VoiceTranslationServiceCallback(generation) {
+            @Override public void onBluetoothHeadsetConnected() {
+                if (canRender() && micInput != null) {
+                    micInput.setText(R.string.btHeadset);
+                }
+            }
+
+            @Override public void onBluetoothHeadsetDisconnected() {
+                if (canRender() && micInput != null) {
+                    micInput.setText(R.string.mic);
+                }
+            }
+        };
         if (serviceConnectionHandle != null) {
             serviceConnectionHandle.cancel();
         }
@@ -119,12 +115,14 @@ public class ConversationMainFragment extends VoiceTranslationFragment {
         serviceConnectionHandle = activity.connectToConversationService(voiceTranslationServiceCallback, new ServiceCommunicatorListener() {
             @Override
             public void onServiceCommunicator(ServiceCommunicator serviceCommunicator) {
+                if (!isCurrentVoiceConnection(generation)) { return; }
                 voiceTranslationServiceCommunicator = (ConversationService.ConversationServiceCommunicator) serviceCommunicator;
-                restoreAttributesFromService();
+                restoreAttributesFromService(generation);
             }
 
             @Override
             public void onFailure(int[] reasons, long value) {
+                if (!isCurrentVoiceConnection(generation)) { return; }
                 ConversationMainFragment.this.onFailureConnectingWithService(reasons, value);
             }
         });
@@ -140,6 +138,12 @@ public class ConversationMainFragment extends VoiceTranslationFragment {
         }
         voiceTranslationServiceCommunicator = null;
 
+    }
+
+    @Override
+    public void onDestroyView() {
+        micInput = null;
+        super.onDestroyView();
     }
 
     @Override

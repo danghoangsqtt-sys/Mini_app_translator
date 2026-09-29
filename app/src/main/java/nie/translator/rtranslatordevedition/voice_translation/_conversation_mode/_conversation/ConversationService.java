@@ -122,8 +122,6 @@ public class ConversationService extends VoiceTranslationService {
                                             sendMessage(new ConversationMessage(new CloudApiText(text, language)));
 
                                             notifyMessage(guiMessage);
-                                            // we save every new message in the exchanged messages so that the fragment can restore them
-                                            addMessage(guiMessage);
                                         }
                                     }
 
@@ -206,11 +204,11 @@ public class ConversationService extends VoiceTranslationService {
                     @Override public void onOutboundFinal(String text, CustomLocale language) {
                         if (closed) { return; }
                         ConversationService.this.sendMessage(new ConversationMessage(new CloudApiText(text, language)));
-                        GuiMessage message = new GuiMessage(new Message(global, text), true, true); notifyMessage(message); addMessage(message);
+                        GuiMessage message = new GuiMessage(new Message(global, text), true, true); notifyMessage(message);
                     }
                     @Override public void onIncomingText(String text, CustomLocale language) {
                         if (closed) { return; }
-                        speak(text, language); GuiMessage message = new GuiMessage(new Message(global, text), false, true); notifyMessage(message); addMessage(message);
+                        speak(text, language); GuiMessage message = new GuiMessage(new Message(global, text), false, true); notifyMessage(message);
                     }
                     @Override public void onError(nie.translator.rtranslatordevedition.voice_translation.engines.EngineError error,
                                                   nie.translator.rtranslatordevedition.voice_translation.engines.EngineServiceErrorMapper.OperationKind kind) {

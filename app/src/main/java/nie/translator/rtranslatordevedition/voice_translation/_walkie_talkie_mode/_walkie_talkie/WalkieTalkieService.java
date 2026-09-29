@@ -95,7 +95,7 @@ public class WalkieTalkieService extends VoiceTranslationService {
         controller = new WalkieTalkieOnDeviceController(speech, translation, new EngineTurnCoordinator(speech, translation, null), new WalkieTalkieOnDeviceController.Listener() {
             @Override public void onTranslated(String text, CustomLocale language, boolean sourceFirst) {
                 if (closed) { return; }
-                speak(text, language); GuiMessage message = new GuiMessage(new Message(WalkieTalkieService.this, text), sourceFirst, true); notifyMessage(message); addMessage(message);
+                speak(text, language); GuiMessage message = new GuiMessage(new Message(WalkieTalkieService.this, text), sourceFirst, true); notifyMessage(message);
             }
             @Override public void onError(nie.translator.rtranslatordevedition.voice_translation.engines.EngineError error,
                                           nie.translator.rtranslatordevedition.voice_translation.engines.EngineServiceErrorMapper.OperationKind kind) { if (!closed) { notifyEngineError(error, kind); } }
@@ -152,6 +152,12 @@ public class WalkieTalkieService extends VoiceTranslationService {
                     return true;
                 }
             });
+        }
+        @Override public void stopCommunication() {
+            firstListeners.clear();
+            secondListeners.clear();
+            directionListeners.clear();
+            super.stopCommunication();
         }
         public void getFirstLanguage(LanguageListener listener) { firstListeners.add(listener); request(GET_FIRST_LANGUAGE); }
         public void getSecondLanguage(LanguageListener listener) { secondListeners.add(listener); request(GET_SECOND_LANGUAGE); }

@@ -33,6 +33,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.LinearSmoothScroller;
 import androidx.recyclerview.widget.RecyclerView;
 import java.util.ArrayList;
+import java.util.List;
 import nie.translator.rtranslatordevedition.Global;
 import nie.translator.rtranslatordevedition.R;
 import nie.translator.rtranslatordevedition.api_management.ApiManagementActivity;
@@ -65,6 +66,9 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
     protected VoiceTranslationService.VoiceTranslationServiceCommunicator voiceTranslationServiceCommunicator;
     protected VoiceTranslationService.VoiceTranslationServiceCallback voiceTranslationServiceCallback;
     protected ServiceConnectionHandle serviceConnectionHandle;
+    private VoiceTranslationService.AttributesRequest attributesRequest;
+    private VoiceMessageSnapshotGate<GuiMessage> messageGate;
+    private long connectionGeneration;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -80,6 +84,8 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
         microphone = view.findViewById(R.id.buttonMic);
         sound = view.findViewById(R.id.buttonSound);
         editText = view.findViewById(R.id.editText);
+        mAdapter = createMessagesAdapter(new ArrayList<GuiMessage>());
+        mRecyclerView.setAdapter(mAdapter);
         microphone.setFragment(this);
         microphone.setEditText(editText);
         deactivateInputs(DeactivableButton.DEACTIVATED);
@@ -247,6 +253,7 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
 
     @Override
     public void onStop() {
+        closeVoiceConnectionGeneration();
         super.onStop();
         deactivateInputs(DeactivableButton.DEACTIVATED);
         if (activity.getCurrentFragment() != VoiceTranslationActivity.DEFAULT_FRAGMENT) {
@@ -254,23 +261,29 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
         }
     }
 
-    public void restoreAttributesFromService() {
-        if (!hasLiveCommunicator()) { return; }
-        voiceTranslationServiceCommunicator.getAttributes(new VoiceTranslationService.AttributesListener() {
+    public void restoreAttributesFromService(final long generation) {
+        if (!isCurrentVoiceConnection(generation) || !hasLiveCommunicator()) { return; }
+        if (attributesRequest != null) {
+            attributesRequest.cancel();
+        }
+        final VoiceTranslationService.VoiceTranslationServiceCommunicator communicator =
+                voiceTranslationServiceCommunicator;
+        attributesRequest = communicator.getAttributes(new VoiceTranslationService.AttributesListener() {
             @Override
-            public void onSuccess(ArrayList<GuiMessage> messages, boolean isMicMute, boolean isAudioMute, final boolean isEditTextOpen, boolean isBluetoothHeadsetConnected) {
+            public void onSuccess(ArrayList<GuiMessage> messages, long revision, boolean isMicMute,
+                                  boolean isAudioMute, final boolean isEditTextOpen,
+                                  boolean isBluetoothHeadsetConnected) {
+                if (!isCurrentVoiceConnection(generation)
+                        || communicator != voiceTranslationServiceCommunicator) {
+                    return;
+                }
+                attributesRequest = null;
                 if (serviceConnectionHandle != null) {
                     serviceConnectionHandle.markServiceReady();
                 }
-                // initialization with service values
-                mAdapter = new MessagesAdapter(messages, new MessagesAdapter.Callback() {
-                    @Override
-                    public void onFirstItemAdded() {
-                        description.setVisibility(View.GONE);
-                        mRecyclerView.setVisibility(View.VISIBLE);
-                    }
-                });
-                mRecyclerView.setAdapter(mAdapter);
+                if (messageGate != null) {
+                    messageGate.onSnapshot(revision, messages);
+                }
                 // restore microphone and sound status
                 microphone.setMute(isMicMute);
                 sound.setMute(isAudioMute);
@@ -354,6 +367,83 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
         microphone.deleteEditText(activity, VoiceTranslationFragment.this, keyboard, editText);
     }
 
+    @Override
+    public void onDestroyView() {
+        closeVoiceConnectionGeneration();
+        if (mRecyclerView != null) {
+            mRecyclerView.setAdapter(null);
+            mRecyclerView.setLayoutManager(null);
+        }
+        mAdapter = null;
+        mRecyclerView = null;
+        smoothScroller = null;
+        description = null;
+        keyboard = null;
+        microphone = null;
+        sound = null;
+        editText = null;
+        activity = null;
+        voiceTranslationServiceCallback = null;
+        super.onDestroyView();
+    }
+
+    protected final long beginVoiceConnectionGeneration() {
+        closeVoiceConnectionGeneration();
+        final long generation = connectionGeneration;
+        messageGate = new VoiceMessageSnapshotGate<>(new VoiceMessageSnapshotGate.Sink<GuiMessage>() {
+            @Override public void onSnapshot(List<GuiMessage> messages) {
+                if (!isCurrentVoiceConnection(generation)) { return; }
+                mAdapter = createMessagesAdapter(new ArrayList<>(messages));
+                mRecyclerView.setAdapter(mAdapter);
+                if (messages.isEmpty()) {
+                    description.setVisibility(View.VISIBLE);
+                    mRecyclerView.setVisibility(View.GONE);
+                }
+            }
+
+            @Override public void onEvent(GuiMessage message) {
+                if (isCurrentVoiceConnection(generation)) {
+                    renderMessage(message);
+                }
+            }
+        });
+        return generation;
+    }
+
+    protected final boolean isCurrentVoiceConnection(long generation) {
+        return generation == connectionGeneration && getView() != null
+                && mRecyclerView != null && activity != null
+                && getViewLifecycleOwner().getLifecycle().getCurrentState().isAtLeast(
+                        androidx.lifecycle.Lifecycle.State.STARTED);
+    }
+
+    protected final long currentVoiceConnectionGeneration() {
+        return connectionGeneration;
+    }
+
+    private void closeVoiceConnectionGeneration() {
+        connectionGeneration++;
+        if (attributesRequest != null) {
+            attributesRequest.cancel();
+            attributesRequest = null;
+        }
+        if (messageGate != null) {
+            messageGate.close();
+            messageGate = null;
+        }
+    }
+
+    private MessagesAdapter createMessagesAdapter(ArrayList<GuiMessage> messages) {
+        return new MessagesAdapter(messages, new MessagesAdapter.Callback() {
+            @Override public void onFirstItemAdded() {
+                if (description != null && mRecyclerView != null) {
+                    description.setVisibility(View.GONE);
+                    mRecyclerView.setVisibility(View.VISIBLE);
+                }
+            }
+        });
+    }
+
     private boolean hasLiveCommunicator() {
         return voiceTranslationServiceCommunicator != null;
     }
@@ -372,65 +462,77 @@ public abstract class VoiceTranslationFragment extends Fragment implements Micro
         isInputActive = inputActive;
     }
 
+    private void renderMessage(GuiMessage message) {
+        if (message == null || mAdapter == null) { return; }
+        if (message.isFinal()) {
+            if (message.isMine()) {
+                int previewIndex = mAdapter.getPreviewIndex();
+                if (previewIndex != -1) {
+                    mAdapter.setMessage(previewIndex, message);
+                } else {
+                    mAdapter.addMessage(message);
+                    scrollToMessage(mAdapter.getItemCount() - 1);
+                }
+            } else {
+                mAdapter.addMessage(message);
+                int previewIndex = mAdapter.getPreviewIndex();
+                scrollToMessage(previewIndex == -1
+                        ? mAdapter.getItemCount() - 1 : mAdapter.getItemCount() - 2);
+            }
+        } else if (mAdapter.getPreview() != null) {
+            mAdapter.setPreviewText(message.getMessage().getText());
+        } else {
+            mAdapter.addMessage(message);
+            scrollToMessage(mAdapter.getItemCount() - 1);
+        }
+    }
+
+    private void scrollToMessage(int position) {
+        if (position < 0 || smoothScroller == null || mRecyclerView == null
+                || mRecyclerView.getLayoutManager() == null) {
+            return;
+        }
+        smoothScroller.setTargetPosition(position);
+        mRecyclerView.getLayoutManager().startSmoothScroll(smoothScroller);
+    }
+
     public class VoiceTranslationServiceCallback extends VoiceTranslationService.VoiceTranslationServiceCallback {
+        private final long generation;
+
+        public VoiceTranslationServiceCallback(long generation) {
+            this.generation = generation;
+        }
+
+        protected final boolean canRender() {
+            return isCurrentVoiceConnection(generation);
+        }
+
         @Override
         public void onVoiceStarted() {
+            if (!canRender()) { return; }
             super.onVoiceStarted();
             microphone.onVoiceStarted();
         }
 
         @Override
         public void onVoiceEnded() {
+            if (!canRender()) { return; }
             super.onVoiceEnded();
             microphone.onVoiceEnded();
             microphone.setMute(true);
         }
 
         @Override
-        public void onMessage(GuiMessage message) {
-            super.onMessage(message);
-            if (message != null) {
-                if (message.isFinal()) {
-                    if (message.isMine()) {
-                        int previewIndex = mAdapter.getPreviewIndex();
-                        if (previewIndex != -1) {
-                            mAdapter.setMessage(previewIndex, message);
-                        } else {
-                            mAdapter.addMessage(message);
-                            //smooth scroll
-                            smoothScroller.setTargetPosition(mAdapter.getItemCount() - 1);
-                            mRecyclerView.getLayoutManager().startSmoothScroll(smoothScroller);
-                        }
-                    } else {
-                        mAdapter.addMessage(message);
-                        //smooth scroll
-                        int previewIndex = mAdapter.getPreviewIndex();
-                        if (previewIndex == -1) {
-                            smoothScroller.setTargetPosition(mAdapter.getItemCount() - 1);
-                        } else {
-                            smoothScroller.setTargetPosition(mAdapter.getItemCount() - 2);  // because the message is added in the penultimate position, not in the last one, because there is a preview
-                        }
-                        mRecyclerView.getLayoutManager().startSmoothScroll(smoothScroller);
-                    }
-                } else {
-                    GuiMessage preview = mAdapter.getPreview();
-                    if (preview != null) {
-                        // update the component_message_preview
-                        mAdapter.setPreviewText(message.getMessage().getText());
-
-                    } else {
-                        //add the component_message_preview
-                        mAdapter.addMessage(message);
-                        //smooth scroll
-                        smoothScroller.setTargetPosition(mAdapter.getItemCount() - 1);
-                        mRecyclerView.getLayoutManager().startSmoothScroll(smoothScroller);
-                    }
-                }
+        public void onMessage(GuiMessage message, long revision) {
+            if (!canRender() || messageGate == null) { return; }
+            if (messageGate.onEvent(revision, message)) {
+                restoreAttributesFromService(generation);
             }
         }
 
         @Override
         public void onError(int[] reasons, long value) {
+            if (!canRender()) { return; }
             for (int aReason : reasons) {
                 switch (aReason) {
                     case ErrorCodes.SAFETY_NET_EXCEPTION:

@@ -73,16 +73,11 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
     private boolean restoringDirection;
     private String selectedLanguageCode;
     private AlertDialog dialog;
+    private long languageDialogGeneration;
     private Handler mHandler = new Handler(Looper.getMainLooper());
 
     public WalkieTalkieFragment() {
         // Required empty public constructor
-    }
-
-    @Override
-    public void onCreate(@Nullable Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        voiceTranslationServiceCallback = new VoiceTranslationServiceCallback();
     }
 
     @Override
@@ -190,6 +185,8 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
         if (!prepareVoiceServiceConnection()) {
             return;
         }
+        final long generation = beginVoiceConnectionGeneration();
+        voiceTranslationServiceCallback = new VoiceTranslationServiceCallback(generation);
         if (serviceConnectionHandle != null) {
             serviceConnectionHandle.cancel();
         }
@@ -197,8 +194,9 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
         serviceConnectionHandle = activity.connectToWalkieTalkieService(voiceTranslationServiceCallback, new ServiceCommunicatorListener() {
             @Override
             public void onServiceCommunicator(ServiceCommunicator serviceCommunicator) {
+                if (!isCurrentVoiceConnection(generation)) { return; }
                 voiceTranslationServiceCommunicator = (VoiceTranslationService.VoiceTranslationServiceCommunicator) serviceCommunicator;
-                restoreAttributesFromService();
+                restoreAttributesFromService(generation);
                 // listener setting for the two language selectors
                 firstLanguageSelector.setOnClickListener(new View.OnClickListener() {
                     @Override
@@ -217,17 +215,22 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
                 ((WalkieTalkieService.WalkieTalkieServiceCommunicator) voiceTranslationServiceCommunicator).getFirstLanguage(new WalkieTalkieService.LanguageListener() {
                     @Override
                     public void onLanguage(CustomLocale language) {
-                        renderRestoredFirstLanguage(language);
+                        if (isCurrentVoiceConnection(generation)) {
+                            renderRestoredFirstLanguage(language);
+                        }
                     }
                 });
                 ((WalkieTalkieService.WalkieTalkieServiceCommunicator) voiceTranslationServiceCommunicator).getSecondLanguage(new WalkieTalkieService.LanguageListener() {
                     @Override
                     public void onLanguage(CustomLocale language) {
-                        renderRestoredSecondLanguage(language);
+                        if (isCurrentVoiceConnection(generation)) {
+                            renderRestoredSecondLanguage(language);
+                        }
                     }
                 });
                 ((WalkieTalkieService.WalkieTalkieServiceCommunicator) voiceTranslationServiceCommunicator).getSourceDirection(new WalkieTalkieService.DirectionListener() {
                     @Override public void onDirection(boolean sourceIsFirst) {
+                        if (!isCurrentVoiceConnection(generation)) { return; }
                         restoringDirection = true;
                         sourceDirectionGroup.check(sourceIsFirst ? R.id.sourceFirst : R.id.sourceSecond);
                         restoringDirection = false;
@@ -237,12 +240,19 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
 
             @Override
             public void onFailure(int[] reasons, long value) {
+                if (!isCurrentVoiceConnection(generation)) { return; }
                 WalkieTalkieFragment.super.onFailureConnectingWithService(reasons, value);
             }
         });
     }
 
     private void showLanguageListDialog(final int languageNumber) {
+        final long generation = currentVoiceConnectionGeneration();
+        if (!isCurrentVoiceConnection(generation)) { return; }
+        if (dialog != null) {
+            dialog.dismiss();
+        }
+        final long dialogGeneration = ++languageDialogGeneration;
         //when the dialog is shown at the beginning the loading is shown, then once the list of languages​is obtained (within the showList)
         //the loading is replaced with the list of languages
         String title = "";
@@ -263,9 +273,20 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
         builder.setCancelable(true);
         builder.setTitle(title);
 
-        dialog = builder.create();
-        dialog.setView(editDialogLayout, 0, Tools.convertDpToPixels(activity, 16), 0, 0);
-        dialog.show();
+        final AlertDialog currentDialog = builder.create();
+        dialog = currentDialog;
+        currentDialog.setOnDismissListener(ignored -> {
+            if (dialog == currentDialog) {
+                languageDialogGeneration++;
+                dialog = null;
+                listView = null;
+                listViewGui = null;
+                progressBar = null;
+                reloadButton = null;
+            }
+        });
+        currentDialog.setView(editDialogLayout, 0, Tools.convertDpToPixels(activity, 16), 0, 0);
+        currentDialog.show();
 
         listViewGui = editDialogLayout.findViewById(R.id.list_view_dialog);
         progressBar = editDialogLayout.findViewById(R.id.progressBar3);
@@ -274,18 +295,23 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
         Global.GetLocaleListener listener = new Global.GetLocaleListener() {
             @Override
             public void onSuccess(final CustomLocale result) {
+                if (!isCurrentLanguageDialog(generation, dialogGeneration)) { return; }
                 reloadButton.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        showList(languageNumber, result);
+                        if (isCurrentLanguageDialog(generation, dialogGeneration)) {
+                            showList(languageNumber, result, generation, dialogGeneration);
+                        }
                     }
                 });
-                showList(languageNumber, result);
+                showList(languageNumber, result, generation, dialogGeneration);
             }
 
             @Override
             public void onFailure(int[] reasons, long value) {
-                onFailureShowingList(reasons, value);
+                if (isCurrentLanguageDialog(generation, dialogGeneration)) {
+                    onFailureShowingList(reasons, value);
+                }
             }
         };
 
@@ -302,13 +328,23 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
 
     }
 
-    private void showList(final int languageNumber, final CustomLocale selectedLanguage) {
+    private boolean isCurrentLanguageDialog(long generation, long dialogGeneration) {
+        return isCurrentVoiceConnection(generation)
+                && this.languageDialogGeneration == dialogGeneration
+                && dialog != null && dialog.isShowing()
+                && listViewGui != null && progressBar != null && reloadButton != null;
+    }
+
+    private void showList(final int languageNumber, final CustomLocale selectedLanguage,
+                          final long generation, final long dialogGeneration) {
+        if (!isCurrentLanguageDialog(generation, dialogGeneration)) { return; }
         reloadButton.setVisibility(View.GONE);
         progressBar.setVisibility(View.VISIBLE);
 
         global.getLanguages(true, new Global.GetLocalesListListener() {
             @Override
             public void onSuccess(final ArrayList<CustomLocale> languages) {
+                if (!isCurrentLanguageDialog(generation, dialogGeneration)) { return; }
                 progressBar.setVisibility(View.GONE);
                 listViewGui.setVisibility(View.VISIBLE);
 
@@ -317,6 +353,7 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
                 listViewGui.setOnItemClickListener(new AdapterView.OnItemClickListener() {
                     @Override
                     public void onItemClick(AdapterView<?> parent, View view, final int position, long id) {
+                        if (!isCurrentLanguageDialog(generation, dialogGeneration)) { return; }
                         if (languages.contains((CustomLocale) listView.getItem(position))) {
                             switch (languageNumber) {
                                 case 1: {
@@ -336,7 +373,9 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
 
             @Override
             public void onFailure(int[] reasons, long value) {
-                onFailureShowingList(reasons, value);
+                if (isCurrentLanguageDialog(generation, dialogGeneration)) {
+                    onFailureShowingList(reasons, value);
+                }
             }
         });
     }
@@ -345,6 +384,10 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
     public void onStop() {
         super.onStop();
         mHandler.removeCallbacksAndMessages(null);
+        if (dialog != null) {
+            dialog.dismiss();
+            dialog = null;
+        }
         firstLanguageSelector.setOnClickListener(null);
         secondLanguageSelector.setOnClickListener(null);
         if (serviceConnectionHandle != null) {
@@ -352,6 +395,26 @@ public class WalkieTalkieFragment extends VoiceTranslationFragment {
             serviceConnectionHandle = null;
         }
         voiceTranslationServiceCommunicator = null;
+    }
+
+    @Override
+    public void onDestroyView() {
+        if (sourceDirectionGroup != null) {
+            sourceDirectionGroup.setOnCheckedChangeListener(null);
+        }
+        constraintLayout = null;
+        exitButton = null;
+        firstLanguageSelector = null;
+        secondLanguageSelector = null;
+        micInput = null;
+        listView = null;
+        listViewGui = null;
+        progressBar = null;
+        reloadButton = null;
+        sourceDirectionGroup = null;
+        sourceFirst = null;
+        sourceSecond = null;
+        super.onDestroyView();
     }
 
     @Override
