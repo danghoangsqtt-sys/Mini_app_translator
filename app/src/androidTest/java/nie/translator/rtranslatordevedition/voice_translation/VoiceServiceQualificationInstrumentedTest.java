@@ -29,11 +29,19 @@ import nie.translator.rtranslatordevedition.tools.services_communication.Service
 import nie.translator.rtranslatordevedition.tools.services_communication.ServiceCommunicatorListener;
 import nie.translator.rtranslatordevedition.voice_translation._conversation_mode._conversation.ConversationService;
 import nie.translator.rtranslatordevedition.voice_translation._walkie_talkie_mode._walkie_talkie.WalkieTalkieService;
+import org.junit.Assume;
+import org.junit.Before;
 import org.junit.Test;
 
 /** Real installed-APK lifecycle cases driven by the qualification orchestrator. */
 public final class VoiceServiceQualificationInstrumentedTest {
     private static final long FOREGROUND_HOLD_MILLIS = 11_000L;
+
+    @Before public void requireApkOrchestrator() {
+        Assume.assumeTrue("APK install, permission, and persisted-mode setup required",
+                "true".equals(InstrumentationRegistry.getArguments().getString(
+                        "qualification_orchestrated")));
+    }
 
     @Test public void freshPairingDenied() throws Exception {
         assertPermission(false);

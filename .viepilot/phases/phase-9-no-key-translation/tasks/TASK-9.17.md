@@ -17,6 +17,8 @@ Turn the repeated manual failure routes into one reproducible APK-level gate tha
 - `app/build.gradle` only for deterministic QA tasks/test options
 - `.gitignore` only for generated qualification reports/baseline APKs
 - `.viepilot/phases/phase-9-no-key-translation/evidence/TASK-9.17-APK-QUALIFICATION.md` (summary evidence only)
+- `.viepilot/phases/phase-9-no-key-translation/evidence/TASK-9.7-QA.md` (Gate A follow-up evidence)
+- `.viepilot/TRACKER.md` and `.viepilot/HANDOFF.json` (current gate summary)
 - Focused JVM source/contract tests under `app/src/test/`
 
 ## Required matrix
@@ -38,6 +40,10 @@ Turn the repeated manual failure routes into one reproducible APK-level gate tha
 - `TASK-9.17-APK-QUALIFICATION.md`: record only verified test counts, APK hashes, API availability, and remaining physical/human gates.
 
 The first production-class cancel-before-bind case exposed `ForegroundServiceDidNotStartInTimeException` after `startForegroundService()` was cancelled before the service's first `onStartCommand`. The foreground-safe orphan stop fix and full gate passed on API 36.
+
+### Gate A follow-up — 2026-09-30
+
+The first full `connectedDebugAndroidTest` run after Task 9.17 executed qualification-only methods without the APK install, permission, and persisted-state setup supplied by the orchestrator; 5 of 48 tests failed on unmet setup assertions. Before changing the harness, keep this task `in_progress` and repair its two existing paths: `VoiceServiceQualificationInstrumentedTest.java` requires an explicit orchestration argument, and `voice-service-qualification.ps1` supplies that argument and rejects skipped instrumentation for named cases. The broad connected suite should report those cases as intentionally skipped; the APK qualification command must still execute them with no skips. Re-run both suites and record the result in the qualification and Task 9.7 evidence. No production behavior changes are planned for this follow-up.
 
 1. Capture and hash the baseline debug APK before shipping-code implementation begins; keep generated baseline/candidate APKs and raw reports under ignored `app/build/` paths.
 2. Add instrumentation hooks that exercise production Activity/Service classes and persist only test-owned state. No test-only component or bypass may ship in the main manifest/source set.

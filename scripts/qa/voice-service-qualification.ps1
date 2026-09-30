@@ -74,7 +74,7 @@ function Run-Case([string]$Name, [string]$Class, [string]$Method) {
     Invoke-Adb @('logcat','-c') 'clear logcat' | Out-Null
     $testName = "$Class#$Method"
     $result = Invoke-Adb @('shell','am','instrument','-w','-r','-e','class',
-            $testName,$runner) "instrumentation $Name"
+            $testName,'-e','qualification_orchestrated','true',$runner) "instrumentation $Name"
     $rawPath = Join-Path $outputRoot ($Name + '-instrumentation.log')
     [System.IO.File]::WriteAllText($rawPath, $result)
     $logcat = $null
@@ -88,7 +88,7 @@ function Run-Case([string]$Name, [string]$Class, [string]$Method) {
         }
     }
     [System.IO.File]::WriteAllText((Join-Path $outputRoot ($Name + '-logcat.log')), $logcat)
-    if ($result -notmatch 'OK \(1 test\)' -or $result -match 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg') {
+    if ($result -notmatch 'OK \(1 test\)' -or $result -match 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg|AssumptionViolatedException|INSTRUMENTATION_STATUS_CODE: -4') {
         throw "instrumentation $Name failed"
     }
     Start-Sleep -Milliseconds 800

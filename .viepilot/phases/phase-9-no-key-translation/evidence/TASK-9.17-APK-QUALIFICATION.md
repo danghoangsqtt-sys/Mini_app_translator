@@ -32,3 +32,9 @@ Clean `testDebugUnitTest lintDebug assembleDebug assembleRelease assembleDebugAn
 | 36 | Local automated PASS | 29/29 packaged-APK cases |
 
 No SDK image was downloaded. The same-two-phone Conversation/Bluetooth/SCO retest, speech quality, accessibility, signing, legal identity, version assignment, and release decision remain Task 9.7 gates. No physical APK handoff is claimed while PM/Git persistence remains pending.
+
+## Task 9.7 Gate A follow-up — 2026-09-30
+
+The first full `connectedDebugAndroidTest` run after this task exposed a qualification-harness conflict: 5/48 methods failed because the generic runner invoked APK-specific cases without the script's permission and persisted-state setup. The failures were setup assertions, not a demonstrated production crash. `VoiceServiceQualificationInstrumentedTest` now requires an explicit `qualification_orchestrated=true` argument, supplied by `voice-service-qualification.ps1`; the generic suite reports those 11 methods as intentional skips.
+
+After the harness correction, the packaged-APK gate passed 29/29 API 36 cases with 29 normal instrumentation exit reasons and no skipped named case. The full connected suite passed with XML totals of 48 tests, 0 failures/errors, 11 intentional skips (37 executed). JVM tests passed 225/225, lint had 0 errors/121 warnings, and unsigned release assembly/R8 privacy checks passed. The debug APK remained 79,314,650 bytes with SHA-256 `A9BC3BFF07F64B16A8F0F3DFCA25C73FD6F5DA695583A6C4357DFD9C362A2F41`. This corrects the test invocation boundary only; production code and APK bytes did not change.

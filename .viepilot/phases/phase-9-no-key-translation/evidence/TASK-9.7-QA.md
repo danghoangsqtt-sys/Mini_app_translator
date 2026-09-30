@@ -112,6 +112,13 @@ Installing additional large SDK images was not implicitly authorized. A complete
 
 ## Required continuation — 2026-09-30 current state
 
+### Current local Gate A rerun
+
+- Canonical local `master` was ahead of `origin/master` by seven commits at rerun start; only PM-owned `.viepilot/debug/` was untracked. PM/Git persistence remains pending.
+- Clean `testDebugUnitTest lintDebug assembleDebug` passed: 225/225 JVM tests, lint 0 errors/121 warnings. Debug APK: 79,314,650 bytes, SHA-256 `A9BC3BFF07F64B16A8F0F3DFCA25C73FD6F5DA695583A6C4357DFD9C362A2F41`.
+- The initial full `connectedDebugAndroidTest` exposed five setup-only failures among 48 tests because APK qualification methods ran without their external permission/upgrade fixture. The harness now requires an explicit orchestration argument. The rerun passed: XML 48 tests, 0 failures/errors, 11 intentional skips (37 executed). The separate packaged-APK script executed its full 29/29 cases with no skipped named case, normal exit reasons, and no fatal/ANR/orphan voice service.
+- Only Pixel 7a AVD API 36 (`sdk_gphone16k_x86_64`, `emulator-5554`) is connected. API 23/31 are absent; the API 34 system-image folder contains only `.installer`, not a runnable image. No image was downloaded. Gate A has local automated evidence, while PM review/persistence and Gates B/C/D remain open.
+
 > **No current physical-retest candidate.** APK SHA-256 `2DF29D15487D3EEE730B5EA0678AB0D9131436265913DFD4F0FD331F6C35E619` is retained only as historical Task 9.7 evidence. Do not reinstall it for this gate.
 
 1. Review and persist local Tasks 9.15–9.18; Task 9.17 has 29/29 fresh/upgrade packaged-APK API 36 cases, and Task 9.18's read-only state guard passed (`task 9.18, Phase 9 13/18, app 1.2.0/15, target 1.3.0, release NO-GO`). Keep Phase 9 at 13/18 until PM/Git persistence.
