@@ -37,6 +37,7 @@ Deliver a launchable, testable Mini Conversation that does not require end users
 - Permission-result and UI callback ownership must survive Activity/Fragment recreation and reject stale generations.
 - Every release-reachable queue and Binder snapshot must have count and byte bounds with recoverable overflow.
 - No new physical APK handoff is allowed until the executable APK qualification gate passes on the available mandatory API 36 lane.
+- The documentation drift guard adds no runtime service, database migration, or Bluetooth wire-format change.
 
 ## Tasks
 
@@ -59,6 +60,7 @@ Deliver a launchable, testable Mini Conversation that does not require end users
 | 9.15 | Make voice UI snapshot/callback delivery generation-safe (`BUG-034`) | Message-before-attributes and callback-after-destroy races are deterministic, lossless, and stale-safe |
 | 9.16 | Bound runtime queues and Binder history (`BUG-035`) | Count/byte caps, backpressure, stress tests, and ≤128 KiB attribute snapshots pass |
 | 9.17 | Add executable APK crash-regression qualification (`ENH-013`) | Fresh/upgrade permission and real-service lifecycle gate passes on API 36 before physical handoff |
+| 9.18 | Reconcile state/docs and add a read-only drift guard (`BUG-027`) | Current phase/task/count/version/release status agree; stale summaries fail the check before phase closeout |
 
 ## Phase acceptance criteria
 
@@ -70,7 +72,8 @@ Deliver a launchable, testable Mini Conversation that does not require end users
 - [ ] API 23, 31, 34, and 36 checks are recorded; physical two-phone Bluetooth evidence exists.
 - [x] `clean testDebugUnitTest lintDebug assembleDebug connectedDebugAndroidTest` passes with zero lint errors on the available API 36 emulator.
 - [ ] PM reviews the diff and test evidence before any tag, push, or release claim.
-- [ ] Residual `BUG-015`/`BUG-032`, new `BUG-034`/`BUG-035`, and `ENH-006`/`ENH-013` are resolved through Tasks 9.13–9.17 before the two-phone Task 9.7 retest is accepted.
+- [ ] Residual `BUG-015`/`BUG-032`, new `BUG-034`/`BUG-035`, and `ENH-013` pass their code/runtime gates through Tasks 9.14–9.17 before the two-phone Task 9.7 retest is accepted; `ENH-006` passed in Task 9.13.
+- [ ] Task 9.18 reconciles current project/request summaries and the state guard passes before Phase 9 closeout.
 - [x] Release bytecode contains no Conversation payload/peer-identifier logging, and the active transport bounds incomplete and oversized peer-controlled input before reassembly.
 - [ ] The API 36 APK qualification gate passes fresh-install and upgrade-with-persisted-state paths with no fatal, ANR, unexpected process death, or orphan voice service.
 
@@ -82,4 +85,4 @@ Deliver a launchable, testable Mini Conversation that does not require end users
 .\scripts\qa\voice-service-qualification.ps1 -Api 36 -RequireApi36
 ```
 
-APK qualification is specified in Task 9.17. Manual two-phone tests remain in Task 9.7 and may resume only after 9.17 passes. Release signing remains an external maintainer gate.
+Task 9.17 has local 29/29 API 36 APK qualification evidence, with PM/Git persistence pending. Manual two-phone tests remain in Task 9.7 after that control point, and release signing remains an external maintainer gate.

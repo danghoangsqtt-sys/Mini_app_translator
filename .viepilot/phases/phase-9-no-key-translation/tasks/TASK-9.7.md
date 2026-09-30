@@ -1,7 +1,7 @@
 # Task 9.7 — Full regression and release-candidate gate
 
-**Status**: blocked by Tasks 9.13–9.17 — do not request another physical APK installation yet
-**Depends on**: Tasks 9.1–9.6 and 9.8–9.17; the historical `a9d04d7` recovery remains evidence, not final approval
+**Status**: blocked / release NO-GO — Tasks 9.15–9.17 passed local automated gates, but PM/Git persistence and API/physical/human gates remain open; no physical APK handoff yet
+**Depends on**: Tasks 9.1–9.6 and 9.8–9.17; Task 9.18 must pass before phase closeout; the historical `a9d04d7` recovery remains evidence, not final approval
 **Owner split**: PM owns the gate, evidence, release decision, state, version/signing/tag/push; implementation changes are allowed only for defects proven during this task
 
 ## Objective
@@ -16,6 +16,7 @@ Prove the no-key flow across the supported Android range and two physical phones
 - Do not invent legal identity, generate or replace a production signing key, bump the version, create a release tag, or publish an unsigned/debug artifact.
 - Any shipping-code defect found here must receive a focused regression test and a separately reviewable fix before the affected gate can pass.
 - The 2026-09-29 crash-prevention findings must pass Tasks 9.13–9.17, including the executable API 36 fresh/upgrade qualification gate, before Gate C resumes.
+- Task 9.18 must reconcile current state and pass its drift check before Phase 9 closeout; it does not waive any Gate B/C/D requirement.
 
 ## Locked paths
 

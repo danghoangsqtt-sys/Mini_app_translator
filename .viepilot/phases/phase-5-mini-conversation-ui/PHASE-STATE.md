@@ -1,6 +1,6 @@
 # Phase State — Phase 5: Mini Conversation Rebrand & UI
 
-- **Status**: in_progress (code complete; device/release QA PENDING HUMAN — no Android device/emulator or signing keystore available in this environment, same limitation already on record for Phase 3)
+- **Status**: in_progress (code complete; API 36 emulator tests exist in Phase 9; Phase 5 physical-device, accessibility, visual, and signing QA remain PENDING HUMAN)
 - **Sequenced after**: Phase 3 Android Modernization
 - **Target release**: 1.2.0 (versionCode 15) — bumped in code; not yet cut as a signed release
 - **Tasks**: 5/6 complete, 1/6 partially complete (5.6: code + static verification done, device/release QA pending)
@@ -15,4 +15,4 @@
 | 5.3 — Material theme and design tokens | `ENH-019` | done |
 | 5.4 — Refresh core screens | `ENH-019` | done |
 | 5.5 — Accessibility and responsive layout | `ENH-019` | done |
-| 5.6 — Visual, accessibility, and device QA | `ENH-019` | in_progress — code done (versionCode 15/1.2.0; `clean testDebugUnitTest lintDebug assembleDebug` → BUILD SUCCESSFUL, 47/47 tests, 0 lint errors); device matrix, `connectedDebugAndroidTest`, `assembleRelease` signing, screenshot baselines, and TalkBack/two-phone Bluetooth checks PENDING HUMAN |
+| 5.6 — Visual, accessibility, and device QA | `ENH-019` | in_progress — code/static gate done at versionCode 15/1.2.0 (47 historical JVM tests, 0 lint errors); later Phase 9 API 36 emulator instrumentation and unsigned release assembly passed. API 23/31/34, physical devices, signed release, screenshot baselines, TalkBack, and two-phone Bluetooth/SCO remain PENDING HUMAN |

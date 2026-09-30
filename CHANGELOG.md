@@ -30,10 +30,15 @@ All notable changes to this fork will be documented in this file.
 - Remove production Conversation payload/peer logging, bound Bluetooth ingress and image decode, correct Android 12+ permissions/foreground launch, cancel late service binding, and bound recent-peer persistence before Task 9.7 resumes (`ENH-007`, `BUG-013`, `BUG-015`, `BUG-029`–`BUG-031`).
 - Add local privacy-safe process-exit diagnostics and a user-exportable report before the next physical APK handoff (`ENH-006`).
 - Make voice-service promotion/permission results recreation-safe, make UI snapshot/callback delivery generation-safe, and bound all remaining session/Binder state (`BUG-015`, `BUG-032`, `BUG-034`, `BUG-035`).
+- Reconcile project/request status and add a read-only Phase 9 drift check before release closeout (`BUG-027`).
 - Add a packaged-APK fresh-install/upgrade qualification command that fails on fatal, ANR, foreground deadline, unexpected process death, or orphan voice services (`ENH-013`).
 
 ### Fixed
 
+- Reconciled active ViePilot task/request/release summaries and added a read-only drift checker for task count, task identity, version, NO-GO, and active request status (`BUG-027`; local PM review pending).
+- Bound remaining translation/Bluetooth queues and UI history, measured Binder snapshots below 128 KiB, and removed the large-heap manifest flag (`BUG-035`; local PM review pending).
+- Added packaged-APK fresh/upgrade qualification across real voice-service permissions and lifecycle; fixed cancellation before first foreground promotion (`ENH-013`, `BUG-015`, `BUG-032`; local API 36 gate passed, PM review pending).
+- Initialize both voice-mode message adapters before service callbacks, order snapshot and live messages by revision, and cancel stale attribute/UI callbacks across stop, recreation, and reconnect (`BUG-034`; local PM review pending).
 - Promote Conversation and WalkieTalkie before creating TTS/engine/Bluetooth/wake-lock resources, make partial initialization and late callbacks reversible, and preserve one microphone-permission continuation across Activity recreation (`BUG-015`, `BUG-032`).
 - Prevent Conversation and WalkieTalkie from starting a microphone foreground service before runtime permission is granted; denial now returns safely to Pairing instead of entering a process-crash/relaunch loop (`BUG-032`).
 - Replace the blank opaque WalkieTalkie action placeholder with the supplied transparent call icon and an accurate localized accessibility label (`BUG-033`).

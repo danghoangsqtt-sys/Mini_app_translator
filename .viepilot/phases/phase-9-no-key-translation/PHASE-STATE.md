@@ -1,8 +1,8 @@
 # Phase State — Phase 9: No-Key On-Device Translation
 
 - **Status**: in_progress
-- **Tasks**: 13/17 complete
-- **Current task**: 9.15 — Generation-safe voice UI snapshot/callbacks (`planned`; next)
+- **Tasks**: 13/18 complete
+- **Current task**: 9.18 — Reconcile state and documentation drift (`in_progress`, local guard passed); 9.15–9.18 remote Git persistence pending
 - **Created**: 2026-09-23 via `/vp-brainstorm` → `/vp-crystallize` → `/vp-evolve`
 - **Target**: `1.3.0`; no versionCode change until a release candidate is approved
 - **PM**: current task owner
@@ -16,7 +16,7 @@
 | 9.4 — Android SpeechRecognizer engine | done — PM PASS | `83fdeb2`; 122 JVM tests; 16 API 36 tests; lint 0/136; bounded lifecycle and exact-once cleanup |
 | 9.5 — Conversation/WalkieTalkie integration | done — PM automated/emulator PASS | `ab6094c`; 137 JVM tests; 19 API 36 tests; lint 0/136; ON_DEVICE default with explicit Walkie source direction |
 | 9.6 — Legacy Cloud opt-in and migration UX | done — PM automated/emulator PASS | `8a8882b`; 143 JVM, 19 API 36 tests, lint 0/136; `BUG-024`/`BUG-025` resolved |
-| 9.7 — Full QA and release-candidate gate | blocked by 9.13–9.17; release NO-GO | Physical retest may resume only after the executable APK qualification gate passes |
+| 9.7 — Full QA and release-candidate gate | blocked by PM persistence of local 9.15–9.17 gates; release NO-GO | API 23/31/34, two-phone Bluetooth/SCO, accessibility, signing, and human release approval remain open; 9.18 is required before phase closeout |
 | 9.8 — Audit stabilization hotfixes | done — PM automated/API 36 PASS | `ce265bd`; 154 JVM, 21 API 36 instrumentation, lint 0/136; persisted at `origin/master` through `5c9c70e`; 9.7 physical gate resumed |
 | 9.9 — Production privacy and bounded Bluetooth ingress | done — automated/API 36/release PASS | `6ff92b8`; 163 JVM, 23 instrumentation, lint 0/119; R8 DEX privacy gate PASS; physical interoperability remains 9.7 |
 | 9.10 — Permission and foreground-service lifecycle correction | done — automated/API 36 PASS | `cc08c4f`; 166 JVM, 23 instrumentation, lint 0/122; physical API/device matrix remains 9.7 |
@@ -24,9 +24,10 @@
 | 9.12 — Bounded recent-peer persistence | done — automated/API 36/release PASS | `484e67f`; 184 JVM, 24 instrumentation, lint 0/122, R8 privacy PASS |
 | 9.13 — Privacy-safe crash diagnostics and error visibility | done — automated/API 36/release PASS | `489e569`; 201 JVM, 26 API 36 instrumentation, lint 0/122, debug/release/R8 privacy PASS; persisted through `7b876e2` |
 | 9.14 — Promotion-first services and recreation-safe permissions | done — automated/API 36/release PASS | `a961e31`; 213 JVM, 30 instrumentation, lint 0/122; six-second production service/recreation gates |
-| 9.15 — Generation-safe voice UI snapshot/callbacks | planned | `BUG-034`; depends on 9.14 |
-| 9.16 — Bounded session queues and Binder-safe history | planned | `BUG-035`; depends on 9.15 |
-| 9.17 — Executable APK crash-regression qualification | planned — blocks physical APK handoff | `ENH-013`; depends on 9.13–9.16 |
+| 9.15 — Generation-safe voice UI snapshot/callbacks | in_progress — local automated gate passed, PM review pending | `BUG-034`; depends on completed 9.14 |
+| 9.16 — Bounded session queues and Binder-safe history | in_progress — local gate passed, PM review/persistence pending | `BUG-035`; implementation `eb2fc74` |
+| 9.17 — Executable APK crash-regression qualification | in_progress — local API 36 gate passed, PM review/persistence pending | `ENH-013`; implementation `9b23e35`; 29/29 APK cases |
+| 9.18 — State and documentation drift guard | in_progress — local read-only guard passed, PM persistence pending | `BUG-027`; follows local 9.17 evidence |
 
 ## PM control rules
 
@@ -34,7 +35,7 @@
 - No push, merge, release tag, phase-complete tag, worktree deletion, or version bump without explicit PM instruction.
 - Commit only files belonging to the task; pre-existing `.viepilot/debug/` and brainstorm changes are PM-owned.
 - A task is not PASS merely because Gradle succeeds; PM must review the diff and evidence.
-- Do not ask the user to install another physical APK until Task 9.17 passes its mandatory API 36 fresh-install and upgrade lanes.
+- Do not ask the user to install another physical APK until the local Task 9.17 API 36 qualification is reviewed and persisted at the PM control point.
 
 ## Task 9.1 evidence
 
@@ -150,3 +151,17 @@
 - **Verification**: 213 JVM tests, 30 Pixel 7a API 36 instrumentation tests, lint 0 errors/122 warnings, debug/unsigned release/R8 privacy PASS, clean diff, and no fatal/ANR/foreground-deadline logcat match.
 - **Artifacts**: debug APK 79,298,281 bytes, SHA-256 `0AE132A36023EB5D0A0471C57E528944F936C88AECE231C8C46D5D3796E09B3F`; unsigned release APK 71,006,077 bytes, SHA-256 `B9A9C698BA118142E9C2981C33792F6B09F6C83E799E23EA31EF838D11BCD364`.
 - **Boundary**: Task 9.15 still owns generation-safe view/snapshot callback delivery; Task 9.17 still blocks physical APK handoff.
+
+## Task 9.15 local implementation evidence
+
+- **Local implementation commit**: `455360f` (task-specific code, tests, Task 9.15, and BUG-034 only); no push or tag.
+- **Behavior**: Both mode views create an empty adapter before binding. Service final-message storage and revision dispatch share one lock; bounded attributes snapshots carry that revision. A generation-scoped gate buffers, orders, and deduplicates live callbacks, while cancellable attribute requests and communicator teardown suppress old replies. Walkie language-dialog callbacks also carry a dismissal token.
+- **Verification**: clean build passed 217 JVM tests, lint 0 errors/121 warnings, and debug assembly. Full Pixel 7a API 36 instrumentation passed 33/33; the focused updated UI suite passed 3/3 for both modes, including same-Fragment reconnect. `git diff --check` passed.
+- **Artifact**: debug APK 79,314,659 bytes, SHA-256 `A05D743607816A502AC484C31C75DA27080B05564747BAB3CDDABCA93BA104F8`.
+- **Control point**: implementation remains `in_progress` until PM diff review and Git persistence. Local `HEAD` was three commits ahead of `origin/master` before this task, PM-owned changes remain dirty, and this task forbids push. Phase progress stays 13/18; no physical-device or release PASS is claimed.
+
+## Tasks 9.16–9.18 local evidence — 2026-09-30
+
+- **9.16**: local `eb2fc74` bounded translation/Bluetooth queues and final UI history; 225/225 JVM tests, 35/35 API 36 instrumentation tests, lint 0 errors/121 warnings, debug/release/R8 privacy PASS. `largeHeap` removed. Request `BUG-035` remains in progress until PM persistence.
+- **9.17**: local `9b23e35` added the reproducible APK qualification gate and fixed a real cancel-before-bind foreground deadline. Baseline pre-9.13 APK SHA-256 `2DF29D15487D3EEE730B5EA0678AB0D9131436265913DFD4F0FD331F6C35E619`; candidate SHA-256 `A9BC3BFF07F64B16A8F0F3DFCA25C73FD6F5DA695583A6C4357DFD9C362A2F41`. The API 36 fresh/upgrade gate passed 29/29 cases and 29 normal exit reasons. API 23/31/34 remain BLOCKED without runnable devices/images; see `evidence/TASK-9.17-APK-QUALIFICATION.md`.
+- **9.18**: current state was reconciled across ROADMAP, TRACKER, HANDOFF, Phase 9/5, Task 9.7 continuation, and active request summaries. The read-only guard passes on the current tree and fails five deliberately stale fixtures with field-specific errors. Phase 9 remains 13/18 complete because PM review and remote Git persistence have not passed. Task 9.7 remains release NO-GO; no physical handoff, tag, push, signing, or version change is claimed.

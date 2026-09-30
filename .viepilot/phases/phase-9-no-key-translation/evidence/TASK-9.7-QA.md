@@ -110,12 +110,12 @@ Installing additional large SDK images was not implicitly authorized. A complete
 - `versionName` remains the existing NO-GO candidate `1.2.0` with `versionCode 15`; target `1.3.0` has not been assigned.
 - No signed artifact, certificate fingerprint, release tag, publication, or final release approval exists.
 
-## Required continuation
+## Required continuation — 2026-09-30 current state
 
 > **No current physical-retest candidate.** APK SHA-256 `2DF29D15487D3EEE730B5EA0678AB0D9131436265913DFD4F0FD331F6C35E619` is retained only as historical Task 9.7 evidence. Do not reinstall it for this gate.
 
-1. Execute Tasks 9.13–9.17 in order and require Task 9.17's API 36 fresh-install plus upgrade-with-persisted-state qualification to pass.
-2. Only after Task 9.17 passes, produce and hash one new debug APK for the same-two-phone Conversation/Walkie/Bluetooth-SCO retest.
+1. Review and persist local Tasks 9.15–9.18; Task 9.17 has 29/29 fresh/upgrade packaged-APK API 36 cases, and Task 9.18's read-only state guard passed (`task 9.18, Phase 9 13/18, app 1.2.0/15, target 1.3.0, release NO-GO`). Keep Phase 9 at 13/18 until PM/Git persistence.
+2. After that control point, produce and hash one new debug APK for the same-two-phone Conversation/Walkie/Bluetooth-SCO retest. The qualified local candidate hash is recorded in `TASK-9.17-APK-QUALIFICATION.md`, without claiming a physical handoff.
 3. Continue two-phone Conversation text/audio, Bluetooth/SCO, WalkieTalkie direction, permission recovery, and offline-model checks after connection remains stable.
 4. Provide or authorize runnable API 23, 31, and 34 devices/system images.
 5. Perform the human TalkBack/200% font/light-dark/icon/splash review on representative physical hardware.
