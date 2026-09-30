@@ -17,6 +17,7 @@
 package nie.translator.rtranslatordevedition.voice_translation;
 
 import android.Manifest;
+import android.app.ActivityManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -110,6 +111,12 @@ public class VoiceTranslationActivity extends GeneralActivity {
     private ArrayList<CustomServiceConnection> walkieTalkieServiceConnections = new ArrayList<>();
     private ArrayList<ServiceConnectionHandle> pendingConversationConnections = new ArrayList<>();
     private ArrayList<ServiceConnectionHandle> pendingWalkieTalkieConnections = new ArrayList<>();
+    private boolean conversationForegroundLaunchPending;
+    private boolean walkieForegroundLaunchPending;
+    private boolean conversationOrphanStopScheduled;
+    private boolean walkieOrphanStopScheduled;
+    private boolean conversationForceStopRequested;
+    private boolean walkieForceStopRequested;
     private Handler mainHandler;  // handler that can be used to post to the main thread
     private VoiceServicePermissionState voicePermissionState;
     private ActivityResultLauncher<String[]> voicePermissionLauncher;
@@ -684,6 +691,9 @@ public class VoiceTranslationActivity extends GeneralActivity {
                         DiagnosticEvent.Operation.START_CONVERSATION,
                         DiagnosticEvent.ErrorCategory.NONE);
                 try {
+                    synchronized (VoiceTranslationActivity.this) {
+                        conversationForegroundLaunchPending = true;
+                    }
                     ContextCompat.startForegroundService(VoiceTranslationActivity.this, intent);
                     if (handle.markServiceStarted()) {
                         responseListener.onSuccess();
@@ -691,6 +701,9 @@ public class VoiceTranslationActivity extends GeneralActivity {
                         stopConversationServiceIfUnused();
                     }
                 } catch (RuntimeException error) {
+                    synchronized (VoiceTranslationActivity.this) {
+                        conversationForegroundLaunchPending = false;
+                    }
                     AppDiagnostics.recordFailure(DiagnosticEvent.Mode.CONVERSATION,
                             DiagnosticEvent.Stage.SERVICE_START_REQUESTED,
                             DiagnosticEvent.Operation.START_CONVERSATION, error);
@@ -740,6 +753,9 @@ public class VoiceTranslationActivity extends GeneralActivity {
                                 DiagnosticEvent.Operation.START_WALKIE_TALKIE,
                                 DiagnosticEvent.ErrorCategory.NONE);
                         try {
+                            synchronized (VoiceTranslationActivity.this) {
+                                walkieForegroundLaunchPending = true;
+                            }
                             ContextCompat.startForegroundService(VoiceTranslationActivity.this, intent);
                             if (handle.markServiceStarted()) {
                                 responseListener.onSuccess();
@@ -747,6 +763,9 @@ public class VoiceTranslationActivity extends GeneralActivity {
                                 stopWalkieTalkieServiceIfUnused();
                             }
                         } catch (RuntimeException error) {
+                            synchronized (VoiceTranslationActivity.this) {
+                                walkieForegroundLaunchPending = false;
+                            }
                             AppDiagnostics.recordFailure(DiagnosticEvent.Mode.WALKIE_TALKIE,
                                     DiagnosticEvent.Stage.SERVICE_START_REQUESTED,
                                     DiagnosticEvent.Operation.START_WALKIE_TALKIE, error);
@@ -805,6 +824,7 @@ public class VoiceTranslationActivity extends GeneralActivity {
             }
         });
         pendingConversationConnections.add(handle);
+        conversationForceStopRequested = false;
         // possible start of ConversationService
         startConversationService(buildNotification(CONVERSATION_FRAGMENT), handle, new Global.ResponseListener() {
             @Override
@@ -873,6 +893,7 @@ public class VoiceTranslationActivity extends GeneralActivity {
             }
         });
         pendingWalkieTalkieConnections.add(handle);
+        walkieForceStopRequested = false;
         // possible start of WalkieTalkieService
         startWalkieTalkieService(buildNotification(WALKIE_TALKIE_FRAGMENT), handle, new Global.ResponseListener() {
             @Override
@@ -1008,21 +1029,107 @@ public class VoiceTranslationActivity extends GeneralActivity {
 
     private synchronized void stopConversationServiceIfUnused() {
         if (conversationServiceConnections.isEmpty() && pendingConversationConnections.isEmpty()) {
-            stopConversationService();
+            if (conversationForegroundLaunchPending) {
+                scheduleOrphanStop(true);
+            } else {
+                stopConversationService();
+            }
         }
     }
 
     private synchronized void stopWalkieTalkieServiceIfUnused() {
         if (walkieTalkieServiceConnections.isEmpty() && pendingWalkieTalkieConnections.isEmpty()) {
-            stopWalkieTalkieService();
+            if (walkieForegroundLaunchPending) {
+                scheduleOrphanStop(false);
+            } else {
+                stopWalkieTalkieService();
+            }
         }
     }
 
-    public void stopConversationService() {
+    /** A stopped-but-not-yet-promoted FGS can still trip Android's five-second deadline. */
+    private synchronized void scheduleOrphanStop(final boolean conversation) {
+        if (conversation ? conversationOrphanStopScheduled : walkieOrphanStopScheduled) { return; }
+        if (conversation) { conversationOrphanStopScheduled = true; }
+        else { walkieOrphanStopScheduled = true; }
+        mainHandler.post(new Runnable() {
+            int checks;
+            @Override public void run() {
+                synchronized (VoiceTranslationActivity.this) {
+                    boolean unused = conversation
+                            ? conversationServiceConnections.isEmpty()
+                                    && pendingConversationConnections.isEmpty()
+                            : walkieTalkieServiceConnections.isEmpty()
+                                    && pendingWalkieTalkieConnections.isEmpty();
+                    boolean forceStop = conversation
+                            ? conversationForceStopRequested : walkieForceStopRequested;
+                    if (!unused && !forceStop) {
+                        markOrphanStopFinished(conversation, false);
+                        return;
+                    }
+                    boolean promoted = isVoiceServiceForeground(conversation
+                            ? ConversationService.class : WalkieTalkieService.class);
+                    if (promoted || checks >= 50) {
+                        markOrphanStopFinished(conversation, true);
+                        if (conversation) { stopConversationService(); }
+                        else { stopWalkieTalkieService(); }
+                        return;
+                    }
+                    checks++;
+                    mainHandler.postDelayed(this, 100L);
+                }
+            }
+        });
+    }
+
+    private void markOrphanStopFinished(boolean conversation, boolean clearLaunch) {
+        if (conversation) {
+            conversationOrphanStopScheduled = false;
+            if (clearLaunch) {
+                conversationForegroundLaunchPending = false;
+                conversationForceStopRequested = false;
+            }
+        } else {
+            walkieOrphanStopScheduled = false;
+            if (clearLaunch) {
+                walkieForegroundLaunchPending = false;
+                walkieForceStopRequested = false;
+            }
+        }
+    }
+
+    private boolean isVoiceServiceForeground(Class<?> serviceClass) {
+        ActivityManager manager = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+        if (manager == null) { return false; }
+        for (ActivityManager.RunningServiceInfo service : manager.getRunningServices(100)) {
+            if (serviceClass.getName().equals(service.service.getClassName())) {
+                return service.foreground;
+            }
+        }
+        return false;
+    }
+
+    public synchronized void stopConversationService() {
+        if (conversationForegroundLaunchPending
+                && !isVoiceServiceForeground(ConversationService.class)) {
+            conversationForceStopRequested = true;
+            scheduleOrphanStop(true);
+            return;
+        }
+        conversationForegroundLaunchPending = false;
+        conversationForceStopRequested = false;
         stopService(new Intent(this, ConversationService.class));
     }
 
-    public void stopWalkieTalkieService() {
+    public synchronized void stopWalkieTalkieService() {
+        if (walkieForegroundLaunchPending
+                && !isVoiceServiceForeground(WalkieTalkieService.class)) {
+            walkieForceStopRequested = true;
+            scheduleOrphanStop(false);
+            return;
+        }
+        walkieForegroundLaunchPending = false;
+        walkieForceStopRequested = false;
         stopService(new Intent(this, WalkieTalkieService.class));
     }
 

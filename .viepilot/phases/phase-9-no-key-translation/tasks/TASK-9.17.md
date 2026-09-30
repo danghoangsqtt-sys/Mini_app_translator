@@ -1,6 +1,6 @@
 # Task 9.17 — Executable APK crash-regression qualification gate
 
-**Status**: planned — blocks another physical installation
+**Status**: in_progress — local API 36 APK gate passed; PM review and remote Git persistence pending
 **Request**: `ENH-013`
 **Depends on**: Tasks 9.13–9.16
 
@@ -12,7 +12,8 @@ Turn the repeated manual failure routes into one reproducible APK-level gate tha
 
 - `scripts/qa/voice-service-qualification.ps1` (new)
 - `app/src/androidTest/java/nie/translator/rtranslatordevedition/voice_translation/VoiceServiceQualificationInstrumentedTest.java` (new)
-- Narrow supporting Android-test fixtures under `app/src/androidTest/`
+- `app/src/androidTest/java/nie/translator/rtranslatordevedition/voice_translation/QualificationSeedInstrumentedTest.java` (new; baseline-compatible framework-only fixture)
+- `app/src/main/java/nie/translator/rtranslatordevedition/voice_translation/VoiceTranslationActivity.java` (narrow foreground cancellation race fix found by the executable gate)
 - `app/build.gradle` only for deterministic QA tasks/test options
 - `.gitignore` only for generated qualification reports/baseline APKs
 - `.viepilot/phases/phase-9-no-key-translation/evidence/TASK-9.17-APK-QUALIFICATION.md` (summary evidence only)
@@ -28,6 +29,16 @@ Turn the repeated manual failure routes into one reproducible APK-level gate tha
 
 ## Plan
 
+### File-level implementation plan — 2026-09-30
+
+- `QualificationSeedInstrumentedTest.java`: seed only the persisted fragment integer in the pre-9.13 debug APK using Android framework APIs; verify the value before replacing the APK.
+- `VoiceServiceQualificationInstrumentedTest.java`: run real Activity/Service fresh and upgrade scenarios with denied/granted runtime permissions, foreground holds beyond ten seconds, service type, process/cleanup assertions, and mode-specific persistence checks.
+- `VoiceTranslationActivity.java`: after a foreground-service launch is accepted, wait for real promotion before stopping an orphan cancelled launch so Android cannot time out a start that was stopped before `onStartCommand`.
+- `voice-service-qualification.ps1`: resolve the local SDK, build and hash the candidate and baseline, select a connected API device, install/reinstall without clearing upgrade state, invoke named instrumentation, check logcat/process/service state, and emit a sanitized summary with nonzero failure on mandatory API 36.
+- `TASK-9.17-APK-QUALIFICATION.md`: record only verified test counts, APK hashes, API availability, and remaining physical/human gates.
+
+The first production-class cancel-before-bind case exposed `ForegroundServiceDidNotStartInTimeException` after `startForegroundService()` was cancelled before the service's first `onStartCommand`. The foreground-safe orphan stop fix and full gate passed on API 36.
+
 1. Capture and hash the baseline debug APK before shipping-code implementation begins; keep generated baseline/candidate APKs and raw reports under ignored `app/build/` paths.
 2. Add instrumentation hooks that exercise production Activity/Service classes and persist only test-owned state. No test-only component or bypass may ship in the main manifest/source set.
 3. Add a PowerShell orchestrator using the configured Android SDK `adb`: build APKs, install/uninstall/upgrade, grant/revoke permissions, run named instrumentation cases, wait at least 10 seconds for foreground-start cases, inspect `dumpsys activity services`, and capture bounded logcat/process-exit evidence.
@@ -37,12 +48,14 @@ Turn the repeated manual failure routes into one reproducible APK-level gate tha
 
 ## Acceptance criteria
 
-- [ ] One documented command runs the complete available-device gate from build through report and returns nonzero on any blocked mandatory API 36 or failed condition.
-- [ ] Fresh-install and upgrade-with-state paths cover both Conversation and Walkie permission/service lifecycles.
-- [ ] Each foreground start is held beyond 10 seconds with process survival, expected service type, and no fatal/ANR/orphan service.
-- [ ] The gate proves Task 9.14–9.16 regression scenarios against production classes, not only fakes/source strings.
-- [ ] Generated evidence is privacy-safe, reproducible, ignored where raw, and summarized with APK SHA-256.
-- [ ] Only after this task passes may Task 9.7 request another same-two-phone physical installation.
+- [x] One documented command runs the complete available-device gate from build through report and returns nonzero on blocked mandatory API 36 or any failed condition.
+- [x] Fresh-install and upgrade-with-state paths cover both Conversation and Walkie permission/service lifecycles.
+- [x] Foreground starts are held beyond 10 seconds with process survival, expected service type, and no fatal/ANR/orphan service.
+- [x] The gate proves Task 9.14–9.16 regression scenarios against production classes, including the newly found cancellation race.
+- [x] Generated evidence is privacy-safe, reproducible, ignored where raw, and summarized with APK SHA-256.
+- [ ] Task 9.7 physical handoff remains under PM/Git persistence control despite the local API 36 PASS.
+
+**Evidence**: `evidence/TASK-9.17-APK-QUALIFICATION.md` records 29/29 API 36 cases, 29 normal instrumentation exits, clean build/JVM/lint/R8 results, candidate/baseline hashes, and unavailable API lanes.
 
 ## Verification
 
