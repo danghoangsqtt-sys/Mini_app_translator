@@ -1,0 +1,115 @@
+{
+  "id": "debug-20260923-165951",
+  "status": "active",
+  "created_at": "2026-09-23T16:59:51+07:00",
+  "updated_at": "2026-09-28T07:41:44+07:00",
+  "problem": {
+    "description": "The physical-device debug build is not usable: the app appears to close after launch/onboarding, displays an unsupported Bluetooth Low Energy message, and still contains obsolete RTranslator branding and a misleading Google Cloud 300 USD notice.",
+    "symptoms": [
+      "App disappears shortly after launch or after onboarding on the user's physical phone.",
+      "Pairing/search UI reports that the phone does not have Bluetooth Low Energy and blocks device search.",
+      "Notice screen still shows the RTranslator logo.",
+      "Notice screen says the app is free only for the first 300 dollars spent during the first Google Cloud account year.",
+      "Both physical phones terminate immediately after a successful peer connection.",
+      "After that first crash, reopening repeatedly terminates because the persisted Conversation fragment re-enters the same crash path."
+    ],
+    "error_messages": [
+      "It is not possible to search because this device does not have Bluetooth Low Energy",
+      "Mini Conversation is free only for the first 300 dollars spent during the first year from the creation of the Google Cloud account",
+      "IllegalArgumentException: Targeting S+ requires that one of FLAG_IMMUTABLE or FLAG_MUTABLE be specified when creating a PendingIntent"
+    ],
+    "affected_files": [
+      "app/src/main/java/nie/translator/rtranslatordevedition/LoadingActivity.java",
+      "app/src/main/java/nie/translator/rtranslatordevedition/voice_translation/VoiceTranslationActivity.java",
+      "app/src/main/java/nie/translator/rtranslatordevedition/voice_translation/_conversation_mode/PairingFragment.java",
+      "app/src/main/java/nie/translator/rtranslatordevedition/voice_translation/_conversation_mode/communication/ConversationBluetoothCommunicator.java",
+      "app/src/main/res/layout/fragment_notice.xml",
+      "app/src/main/res/layout/fragment_pairing.xml",
+      "app/src/main/res/values/strings.xml",
+      "app/src/main/res/drawable/vertical_logo.png",
+      "app/src/androidTest/java/nie/translator/rtranslatordevedition/voice_translation/OnDeviceModeInstrumentedTest.java"
+    ]
+  },
+  "investigation": {
+    "hypotheses": [
+      {
+        "id": 1,
+        "description": "The Bluetooth warning is a false or overly broad incompatibility result because BluetoothCommunicator 1.0.6 equates Bluetooth LE support with multiple-advertisement support.",
+        "status": "confirmed",
+        "created_at": "2026-09-23T16:59:51+07:00"
+      },
+      {
+        "id": 2,
+        "description": "The apparent self-close is an explicit Activity finish during startup/onboarding, possibly leaving no foreground Activity when the next Activity fails or is interrupted.",
+        "status": "rejected",
+        "created_at": "2026-09-23T16:59:51+07:00"
+      },
+      {
+        "id": 3,
+        "description": "A device/API/vendor-specific uncaught exception occurs on the physical phone but is not reproduced by emulator tests.",
+        "status": "rejected",
+        "created_at": "2026-09-23T16:59:51+07:00"
+      },
+      {
+        "id": 4,
+        "description": "The RTranslator logo and 300 USD text are stale upstream resources still referenced by the onboarding notice.",
+        "status": "confirmed",
+        "created_at": "2026-09-23T16:59:51+07:00"
+      },
+      {
+        "id": 5,
+        "description": "Entering the persisted Conversation fragment crashes on Android 12+ because buildNotification creates a PendingIntent without FLAG_IMMUTABLE or FLAG_MUTABLE.",
+        "status": "confirmed",
+        "created_at": "2026-09-28T07:41:44+07:00"
+      }
+    ],
+    "tests_run": [
+      {
+        "hypothesis_id": 1,
+        "command": "Inspect BluetoothCommunicator 1.0.6 source JAR and trace VoiceTranslationActivity.startSearch().",
+        "output": "BluetoothCommunicator.isBluetoothLeSupported() returns SUCCESS only when BluetoothAdapter.isMultipleAdvertisementSupported() is true; VoiceTranslationActivity blocks search whenever that method is false.",
+        "conclusion": "supports",
+        "timestamp": "2026-09-23T16:59:51+07:00"
+      },
+      {
+        "hypothesis_id": 4,
+        "command": "Inspect the supplied screenshot and onboarding layout/string resources.",
+        "output": "fragment_notice.xml references @drawable/vertical_logo and strings.xml contains the obsolete 300 USD Google Cloud trial wording shown in the screenshot.",
+        "conclusion": "supports",
+        "timestamp": "2026-09-23T16:59:51+07:00"
+      },
+      {
+        "hypothesis_id": 5,
+        "command": "Set the API 36 emulator default preference fragment=1, launch the debug APK, and capture AndroidRuntime logcat.",
+        "output": "Reproduced a main-thread FATAL EXCEPTION at VoiceTranslationActivity.buildNotification line 674: Targeting S+ requires FLAG_IMMUTABLE or FLAG_MUTABLE. The stack continues through connectToConversationService and ConversationMainFragment.onStart.",
+        "conclusion": "supports",
+        "timestamp": "2026-09-28T07:41:44+07:00"
+      },
+      {
+        "hypothesis_id": 5,
+        "command": "Search all production/test PendingIntent creation sites.",
+        "output": "The only production creation site is TaskStackBuilder.getPendingIntent(0, PendingIntent.FLAG_UPDATE_CURRENT) in VoiceTranslationActivity; no mutability flag is supplied.",
+        "conclusion": "supports",
+        "timestamp": "2026-09-28T07:41:44+07:00"
+      },
+      {
+        "hypothesis_id": 5,
+        "command": "Add FLAG_IMMUTABLE, run the focused notification instrumentation test, repeat persisted Conversation launch with denied and granted microphone/Nearby permissions, then run clean JVM/lint/assemble and the full instrumentation suite.",
+        "output": "Focused test passed; both persisted-fragment relaunch variants stayed alive without FATAL; 143 JVM tests and 20 API 36 instrumentation tests passed; lint reported 0 errors/136 warnings.",
+        "conclusion": "supports",
+        "timestamp": "2026-09-28T07:52:00+07:00"
+      }
+    ],
+    "findings": [
+      "The 300 USD sentence is informational legacy copy, not an in-app payment request; it is misleading and must be removed or rewritten.",
+      "The screenshot confirms partial rebranding: the launcher/onboarding header uses Mini Conversation branding while the notice body still uses the RTranslator asset.",
+      "The app's BLE gate tests multiple BLE advertising support, which is stricter than merely having Bluetooth Low Energy and produces an inaccurate user-facing explanation.",
+      "LoadingActivity and UserDataFragment finish their current Activity immediately after launching the next Activity; this alone is normal navigation but makes any failure of the destination Activity look like the whole app closed.",
+      "The physical two-phone crash is reproduced on API 36 without Bluetooth hardware by restoring the persisted Conversation fragment, so it is not vendor-specific.",
+      "VoiceTranslationActivity saves CONVERSATION_FRAGMENT before ConversationMainFragment starts its service; after the PendingIntent exception, subsequent launches restore fragment=1 and deterministically crash again.",
+      "The root crash site is VoiceTranslationActivity.buildNotification: TaskStackBuilder delegates to PendingIntent.getActivities with only FLAG_UPDATE_CURRENT while targetSdk is 36.",
+      "Adding FLAG_IMMUTABLE removes the deterministic Android 12+ crash while preserving notification click behavior; physical two-phone confirmation is still required before closing the debug session."
+    ]
+  },
+  "resolution": null
+}
